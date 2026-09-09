@@ -183,7 +183,7 @@ const ProductCard = memo(function ProductCard({
   variations,
 }: {
   product: Tables<"products"> & { category?: Tables<"categories"> | null };
-  onAdd: (product: Tables<"products">, variationName?: string, variationPrice?: number) => void;
+  onAdd: (product: Tables<"products">, variationName?: string, variationPrice?: number, variationId?: string) => void;
   index: number;
   variations?: ProductVariation[];
 }) {
@@ -342,7 +342,7 @@ const ProductCard = memo(function ProductCard({
                   variant="outline"
                   className="w-full justify-between h-12 rounded-xl"
                   onClick={() => {
-                    onAdd(product, variation.name, variation.price);
+                    onAdd(product, variation.name, variation.price, variation.id);
                     setShowVariations(false);
                   }}
                 >
@@ -496,7 +496,7 @@ const EmptyCartState = memo(function EmptyCartState({ onClose }: { onClose: () =
 
 // Main component
 export default function CustomerOrder() {
-  const { tableId } = useParams<{ tableId: string }>();
+  const { tableToken } = useParams<{ tableToken: string }>();
   const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [cartOpen, setCartOpen] = useState(false);
@@ -531,7 +531,7 @@ export default function CustomerOrder() {
     trackingToken,
     resetOrder,
     unitSettings,
-  } = useCustomerOrder(tableId || "");
+  } = useCustomerOrder(tableToken || "");
 
   // Use table bill hook
   const {
@@ -543,7 +543,7 @@ export default function CustomerOrder() {
     closingBill,
     billClosed,
     resetBillState,
-  } = useTableBill(tableId || "", table?.unit_id);
+  } = useTableBill(tableToken || "", table?.unit_id);
 
   // Fetch product variations
   useEffect(() => {
@@ -609,8 +609,8 @@ export default function CustomerOrder() {
   );
 
   // Callbacks
-  const handleAddToCart = useCallback((product: Tables<"products">, variationName?: string, variationPrice?: number) => {
-    addToCart(product, 1, undefined, variationName, variationPrice);
+  const handleAddToCart = useCallback((product: Tables<"products">, variationName?: string, variationPrice?: number, variationId?: string) => {
+    addToCart(product, 1, undefined, variationName, variationPrice, variationId);
   }, [addToCart]);
 
   // Loading state
@@ -935,7 +935,7 @@ export default function CustomerOrder() {
         ordersCount={ordersCount}
         itemsCount={billItemsCount}
         tableNumber={table.number}
-        tableId={table.id}
+        tableToken={tableToken || ""}
         unitId={table.unit_id}
         onCloseBill={closeBill}
         closingBill={closingBill}

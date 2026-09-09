@@ -5,91 +5,67 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
-  try {
-    const body = await req.json();
-    const { table_id, amount, customer_name, customer_phone, payment_method, split_type, split_details } = body ?? {};
+  if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
 
-    if (!table_id || !UUID_RE.test(table_id)) return json({ error: "tableId inválido" }, 400);
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt <= 0 || amt > 100000) return json({ error: "Valor inválido" }, 400);
-    const phone = String(customer_phone ?? "").replace(/\D/g, "");
-    if (phone.length < 10 || phone.length > 15) return json({ error: "Telefone inválido" }, 400);
-    const name = String(customer_name ?? "Cliente").trim().substring(0, 100).replace(/[<>]/g, "");
+  try {
+    const body = await req.json().catch(() => null);
+    const tableToken = body?.tableToken;
+    if (!tableToken || typeof tableToken !== "string" || tableToken.length < 16 || tableToken.length > 128) {
+      return json({ error: "Token de mesa inválido" }, 401);
+    }
+
+    const idempotencyKey = body?.idempotency_key ? String(body.idempotency_key).substring(0, 100) : null;
 
     const admin = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
-    const { data: table, error: tErr } = await admin
-      .from("tables")
-      .select("id, unit_id")
-      .eq("id", table_id)
-      .maybeSingle();
-    if (tErr || !table) return json({ error: "Mesa não encontrada" }, 404);
+    // Amount, balance, locking and validation all happen inside one transactional
+    // PostgreSQL function. The browser can never mark a payment as confirmed.
+    const { data, error } = await admin.rpc("create_bill_payment_secure", {
+      _table_token: tableToken,
+      _amount: Number(body?.amount),
+      _customer_name: body?.customer_name ?? "Cliente",
+      _customer_phone: String(body?.customer_phone ?? ""),
+      _payment_method: String(body?.payment_method ?? "pix"),
+      _split_type: String(body?.split_type ?? "equal"),
+      _split_details: body?.split_details ?? {},
+      _idempotency_key: idempotencyKey,
+    });
 
-    // Rate limit: max 15 payments per phone per hour
-    const since = new Date(Date.now() - 3600_000).toISOString();
-    const { count } = await admin
-      .from("bill_payments")
-      .select("id", { count: "exact", head: true })
-      .eq("customer_phone", phone)
-      .gte("created_at", since);
-    if ((count ?? 0) >= 15) return json({ error: "Muitos pagamentos recentes. Aguarde." }, 429);
+    if (error) {
+      const msg = error.message || "";
+      const map: Record<string, [string, number]> = {
+        INVALID_TABLE_TOKEN: ["Token de mesa inválido", 401],
+        RATE_LIMITED: ["Muitos pagamentos recentes. Aguarde.", 429],
+        INVALID_AMOUNT: ["Valor inválido", 400],
+        INVALID_PHONE: ["Telefone inválido", 400],
+        NO_OPEN_BILL: ["Não há conta aberta para esta mesa", 400],
+        AMOUNT_EXCEEDS_BALANCE: ["Valor excede o saldo restante da conta", 400],
+      };
+      for (const key of Object.keys(map)) {
+        if (msg.includes(key)) return json({ error: map[key][0] }, map[key][1]);
+      }
+      console.error("[CREATE-BILL-PAYMENT] failed");
+      return json({ error: "Não foi possível registrar o pagamento" }, 500);
+    }
 
-    const allowedMethods = new Set(["pix", "cash", "credit", "debit"]);
-    const pm = allowedMethods.has(String(payment_method)) ? String(payment_method) : "pix";
-    const allowedSplit = new Set(["equal", "by_order", "custom"]);
-    const st = allowedSplit.has(String(split_type)) ? String(split_type) : "equal";
-
-    // Never trust the browser: the payment is always created as PENDING and
-    // must be confirmed by an authenticated operator (cash/pix) or by a
-    // verified Stripe webhook.
-    const { data: openOrders } = await admin
-      .from("orders")
-      .select("total_price")
-      .eq("table_id", table_id)
-      .in("status", ["pending", "preparing", "ready", "delivered"]);
-
-    const billTotal = (openOrders ?? []).reduce((s, o: any) => s + Number(o.total_price), 0);
-
-    const { data: confirmed } = await admin
-      .from("bill_payments")
-      .select("amount")
-      .eq("table_id", table_id)
-      .in("status", ["confirmed", "pending"]);
-
-    const alreadyRegistered = (confirmed ?? []).reduce((s, p: any) => s + Number(p.amount), 0);
-    const remaining = billTotal - alreadyRegistered;
-
-    if (billTotal <= 0) return json({ error: "Não há conta aberta para esta mesa" }, 400);
-    if (amt > remaining + 0.01) return json({ error: "Valor excede o saldo restante da conta" }, 400);
-
-    const { data, error } = await admin
-      .from("bill_payments")
-      .insert({
-        table_id,
-        unit_id: table.unit_id,
-        amount: amt,
-        customer_name: name,
-        customer_phone: phone,
-        payment_method: pm,
-        split_type: st,
-        split_details: split_details ?? {},
-        status: "pending",
-      })
-      .select("id, table_id, unit_id, amount, customer_name, payment_method, split_type, split_details, status, created_at")
-      .single();
-    if (error) return json({ error: error.message }, 500);
-
-
-    return json({ payment: data });
-  } catch (e) {
-    return json({ error: e instanceof Error ? e.message : "Erro" }, 500);
+    const result = data as Record<string, unknown>;
+    return json({
+      payment: {
+        id: result.payment_id,
+        amount: result.amount,
+        status: result.status,
+        remaining: result.remaining ?? null,
+        duplicate: result.duplicate === true,
+      },
+    });
+  } catch (_e) {
+    return json({ error: "Erro ao processar pagamento" }, 500);
   }
 });
 

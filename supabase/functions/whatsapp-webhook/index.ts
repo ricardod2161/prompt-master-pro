@@ -1777,14 +1777,26 @@ serve(async (req) => {
     });
   }
 
-  // Shared-secret protection (Evolution must send it as header or query param).
+  // Shared-secret protection. MANDATORY.
+  // Evolution API must send the header:  x-webhook-secret: <WHATSAPP_WEBHOOK_SECRET>
+  // The secret is never accepted in the query string (it would leak into logs/proxies).
   const webhookSecret = Deno.env.get("WHATSAPP_WEBHOOK_SECRET");
-  if (webhookSecret) {
-    const provided =
-      req.headers.get("x-webhook-secret") ||
-      req.headers.get("x-evolution-secret") ||
-      new URL(req.url).searchParams.get("secret");
-    if (provided !== webhookSecret) {
+  if (!webhookSecret || webhookSecret.length < 32) {
+    console.error("[WEBHOOK] WHATSAPP_WEBHOOK_SECRET missing or too short — refusing to process");
+    return new Response(JSON.stringify({ error: "Webhook not configured" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  {
+    const provided = req.headers.get("x-webhook-secret");
+    const a = new TextEncoder().encode(provided ?? "");
+    const b = new TextEncoder().encode(webhookSecret);
+    let equal = a.length === b.length;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      if ((a[i] ?? 0) !== (b[i] ?? 1)) equal = false;
+    }
+    if (!equal) {
       console.warn("[WEBHOOK] Rejected request with invalid secret");
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
@@ -1792,6 +1804,7 @@ serve(async (req) => {
       });
     }
   }
+
 
   try {
     const supabase = createClient(

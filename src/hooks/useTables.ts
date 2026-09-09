@@ -147,12 +147,17 @@ export function useDeleteTable() {
   });
 }
 
+export function buildTableQrUrl(publicToken: string) {
+  return `${window.location.origin}/order/${publicToken}`;
+}
+
 export function useGenerateQRCode() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (tableId: string) => {
-      const qrCode = `${window.location.origin}/order/${tableId}`;
+    mutationFn: async ({ tableId, publicToken }: { tableId: string; publicToken: string }) => {
+      // The QR always points to the revocable public token, never to the internal UUID.
+      const qrCode = buildTableQrUrl(publicToken);
 
       const { error } = await supabase
         .from("tables")
@@ -168,3 +173,36 @@ export function useGenerateQRCode() {
     },
   });
 }
+
+export function useRotateTableToken() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (tableId: string) => {
+      const { data: newToken, error } = await supabase.rpc("rotate_table_public_token", {
+        _table_id: tableId,
+      });
+      if (error) throw error;
+
+      const qrCode = buildTableQrUrl(newToken as string);
+      const { error: updError } = await supabase
+        .from("tables")
+        .update({ qr_code: qrCode })
+        .eq("id", tableId);
+      if (updError) throw updError;
+
+      return qrCode;
+    },
+    onSuccess: () => {
+      queryClient.refetchQueries({ queryKey: ["tables"] });
+      toast({
+        title: "QR Code renovado",
+        description: "O QR Code anterior deixou de funcionar. Imprima o novo.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Erro ao renovar QR Code", description: error.message, variant: "destructive" });
+    },
+  });
+}
+

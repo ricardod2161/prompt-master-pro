@@ -96,7 +96,7 @@ const App = () => (
                     <Route path="/" element={<ErrorBoundary><Landing /></ErrorBoundary>} />
                     <Route path="/login" element={<ErrorBoundary><Login /></ErrorBoundary>} />
                     <Route path="/select-unit" element={<ErrorBoundary><SelectUnit /></ErrorBoundary>} />
-                    <Route path="/order/:tableId" element={<ErrorBoundary><CustomerOrder /></ErrorBoundary>} />
+                    <Route path="/order/:tableToken" element={<ErrorBoundary><CustomerOrder /></ErrorBoundary>} />
                     <Route path="/track/:token" element={<ErrorBoundary><OrderTracking /></ErrorBoundary>} />
                     <Route path="/subscription-success" element={<ErrorBoundary><SubscriptionSuccess /></ErrorBoundary>} />
                     <Route path="/privacy" element={<ErrorBoundary><Privacy /></ErrorBoundary>} />
