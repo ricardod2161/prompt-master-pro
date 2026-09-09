@@ -8,7 +8,12 @@
  * fora desta suíte anônima; aqui provamos tudo que o cliente do QR enxerga.
  */
 import { describe, it, expect } from "vitest";
-import { FIXTURE } from "./security-1c.test";
+
+const FIXTURE = {
+  tableId: "fc17792c-b2cc-4238-92a1-15913e758575",
+  tableToken: "a336acecb95a47e70158be7048cb3e2c",
+  productId: "8ea43467-8028-47fc-8fa7-8ef75b597497",
+};
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
