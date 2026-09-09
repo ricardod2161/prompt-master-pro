@@ -210,7 +210,7 @@ describe("1F · ciclo A — abrir, pagar, confirmar e fechar", () => {
     expect(blocked.status).toBeGreaterThanOrEqual(400);
 
     const decided = await rpc("decide_bill_payment", {
-      _payment_id: pay.json.payment_id ?? pay.json.id,
+      _payment_id: pay.json.payment.id,
       _approve: true,
     });
     expect(decided.status).toBe(200);
@@ -254,7 +254,7 @@ describe("1F · ciclo B — a mesma mesa recomeça do zero", () => {
 
     const pay = await publicPayment(total);
     expect(pay.status).toBe(200);
-    const paymentId = pay.json.payment_id ?? pay.json.id;
+    const paymentId = pay.json.payment.id;
 
     const decided = await rpc("decide_bill_payment", { _payment_id: paymentId, _approve: true });
     expect(decided.status).toBe(200);
