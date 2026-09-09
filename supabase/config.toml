@@ -65,3 +65,6 @@ verify_jwt = false
 
 [functions.create-public-table-order]
 verify_jwt = false
+
+[functions.send-bill-receipt]
+verify_jwt = false

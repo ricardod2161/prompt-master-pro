@@ -39,21 +39,7 @@ serve(async (req) => {
   const ok = (body: Record<string, unknown>) =>
     new Response(JSON.stringify({ received: true, ...body }), { status: 200 });
 
-  // Retryable failure: Stripe will deliver the event again.
-  const retry = async (reason: string) => {
-    await admin.rpc("stripe_fail_event", { _event_id: event.id, _reason: reason });
-    console.error(`[STRIPE-WEBHOOK] retryable: ${reason}`);
-    return new Response(JSON.stringify({ error: reason }), { status: 500 });
-  };
-
-  // Terminal outcome with no financial effect.
-  const finish = async (reason: string, body: Record<string, unknown>) => {
-    const { error } = await admin.rpc("stripe_finish_event", { _event_id: event.id, _reason: reason });
-    if (error) return await retry("Ledger finalize failed");
-    return ok(body);
-  };
-
-  // ---- Atomic claim: 'duplicate' | 'claimed' | 'busy' ----
+  // ---- Atomic claim: 'duplicate' | 'claimed' | 'busy' (with a lease id) ----
   const { data: claim, error: claimError } = await admin.rpc("stripe_claim_event", {
     _event_id: event.id,
     _event_type: event.type,
@@ -63,11 +49,34 @@ serve(async (req) => {
     console.error("[STRIPE-WEBHOOK] Claim failed");
     return new Response(JSON.stringify({ error: "Ledger error" }), { status: 500 });
   }
-  if (claim === "duplicate") return ok({ duplicate: true });
-  if (claim === "busy") {
+
+  const claimResult = (claim as { result?: string; lease?: string } | null)?.result;
+  const lease = (claim as { lease?: string } | null)?.lease ?? null;
+
+  if (claimResult === "duplicate") return ok({ duplicate: true });
+  if (claimResult === "busy") {
     // Another instance holds the event right now — ask Stripe to retry later.
     return new Response(JSON.stringify({ error: "In progress" }), { status: 500 });
   }
+
+  // Retryable failure: Stripe will deliver the event again. A processed event is
+  // never downgraded to failed (guarded by state + lease inside the function).
+  const retry = async (reason: string) => {
+    await admin.rpc("stripe_fail_event", { _event_id: event.id, _reason: reason, _lease: lease });
+    console.error(`[STRIPE-WEBHOOK] retryable: ${reason}`);
+    return new Response(JSON.stringify({ error: reason }), { status: 500 });
+  };
+
+  // Terminal outcome with no financial effect.
+  const finish = async (reason: string, body: Record<string, unknown>) => {
+    const { error } = await admin.rpc("stripe_finish_event", {
+      _event_id: event.id,
+      _reason: reason,
+      _lease: lease,
+    });
+    if (error) return await retry("Ledger finalize failed");
+    return ok(body);
+  };
 
   try {
     const handled = new Set([
@@ -104,11 +113,12 @@ serve(async (req) => {
     // Mismatch is not retryable — it will never fix itself. Recorded for audit
     // with amounts only (no customer data, no session payload).
     if (currency !== "brl" || Math.abs(paidCents - expectedCents) > 1) {
-      await admin
+      const { error: mismatchError } = await admin
         .from("stripe_webhook_events")
         .update({
           status: "processed",
           locked_at: null,
+          lease_id: null,
           session_id: session.id,
           order_id: order.id,
           unit_id: unitId,
@@ -116,7 +126,10 @@ serve(async (req) => {
           currency,
           payload: { reason: "amount_or_currency_mismatch", paidCents, expectedCents, currency },
         })
-        .eq("event_id", event.id);
+        .eq("event_id", event.id)
+        .neq("status", "processed");
+
+      if (mismatchError) return await retry("Ledger mismatch write failed");
       return ok({ mismatch: true });
     }
 
@@ -130,6 +143,7 @@ serve(async (req) => {
       _unit_id: unitId,
       _amount: paidCents / 100,
       _currency: currency,
+      _lease: lease,
     });
 
     if (applyError) {

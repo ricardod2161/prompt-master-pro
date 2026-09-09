@@ -155,21 +155,13 @@ const PaymentSuccess = memo(function PaymentSuccess({
           </div>
         </div>
       </div>
-      <h3 className="text-xl font-bold mb-2">
-        {billFullyPaid ? "Conta Fechada!" : "Pagamento Registrado!"}
-      </h3>
+      <h3 className="text-xl font-bold mb-2">Solicitação registrada</h3>
       <p className="text-sm text-muted-foreground max-w-[280px] mb-2">
-        {billFullyPaid
-          ? "Sua conta foi totalmente paga. Enviamos o comprovante para seu WhatsApp."
-          : "Enviamos o comprovante do seu pagamento parcial para seu WhatsApp."}
+        Sua solicitação de pagamento foi registrada e está aguardando a confirmação do
+        estabelecimento. O comprovante chega no seu WhatsApp assim que for confirmada.
       </p>
-      {billFullyPaid && (
-        <p className="text-xs text-muted-foreground mb-6">
-          Obrigado pela preferência! Esta janela fechará automaticamente.
-        </p>
-      )}
       <Button onClick={onClose} variant="outline" className="rounded-full">
-        {billFullyPaid ? "Fechar Agora" : "Continuar"}
+        Continuar
       </Button>
     </div>
   );
@@ -242,15 +234,8 @@ export const SplitBillSheet = memo(function SplitBillSheet({
     }
 
     try {
-      const result = await payPartial(customerName, cleanPhone);
-      if (result.billFullyPaid) {
-        setBillFullyPaid(true);
-      }
-      toast.success(
-        result.billFullyPaid
-          ? "Conta paga! Comprovante enviado."
-          : "Pagamento registrado! Comprovante enviado."
-      );
+      await payPartial(customerName, cleanPhone);
+      toast.success("Solicitação registrada e aguardando confirmação do estabelecimento");
     } catch (error) {
       console.error("Error paying partial:", error);
       toast.error(

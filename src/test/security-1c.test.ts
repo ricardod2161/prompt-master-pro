@@ -1,17 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * CORREÇÃO 1C — real, non-skipped security tests against the live backend.
+ * CORREÇÃO 1C/1D — real integration tests against the published QA unit.
  *
  * They run against a dedicated QA fixture (unit "ZZ_SECURITY_TEST_UNIT",
- * table 9001, product "QA Produto" @ R$ 12,34) so production data is untouched.
+ * table 9001, product "QA Produto" @ R$ 12,34, open bill of R$ 100,00)
+ * so production data is untouched.
  * Blocking assertions demand exactly 401/403 — a 500 is treated as a failure.
+ * No service role key and no operator password live in this file.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
 
-// QA fixture (test-only rows, never real customer data)
 export const FIXTURE = {
   unitId: "ed3783ad-826a-46c2-a9a9-87d6e7fcd809",
   tableId: "fc17792c-b2cc-4238-92a1-15913e758575",
@@ -19,9 +20,13 @@ export const FIXTURE = {
   productId: "8ea43467-8028-47fc-8fa7-8ef75b597497",
   productPrice: 12.34,
   foreignProductId: "00000000-0000-0000-0000-000000000100",
+  /** Open bill prepared before the run. */
+  openBill: 100,
 };
 
-const TIMEOUT = 30_000;
+/** One network round trip per assertion; generous but bounded. */
+const REQ_TIMEOUT = 25_000;
+const TEST_TIMEOUT = 45_000;
 
 const headers = {
   apikey: ANON,
@@ -31,7 +36,7 @@ const headers = {
 
 async function call(path: string, init: RequestInit = {}) {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), TIMEOUT - 2_000);
+  const timer = setTimeout(() => ac.abort(), REQ_TIMEOUT);
   try {
     const res = await fetch(`${URL}/${path}`, {
       ...init,
@@ -55,10 +60,23 @@ const fn = (name: string, body: unknown, init: RequestInit = {}) =>
 
 const rest = (path: string, init: RequestInit = {}) => call(`rest/v1/${path}`, init);
 
+const uuid = () => crypto.randomUUID();
+
+const payment = (amount: number, key = uuid()) =>
+  fn("create-bill-payment", {
+    tableToken: FIXTURE.tableToken,
+    idempotency_key: key,
+    amount,
+    customer_name: "QA",
+    customer_phone: "11999990000",
+    payment_method: "pix",
+    split_type: "custom",
+  });
+
 describe("1C · anonymous surface is exactly 401/403", () => {
   it("cannot list tables", async () => {
     expect((await rest("tables?select=id,public_token")).status).toBe(401);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
   it("cannot update tables", async () => {
     const r = await rest("tables?number=eq.9001", {
@@ -66,13 +84,17 @@ describe("1C · anonymous surface is exactly 401/403", () => {
       body: JSON.stringify({ status: "occupied" }),
     });
     expect([401, 403]).toContain(r.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
-  it("cannot insert orders or order_items", async () => {
+  it("cannot insert orders", async () => {
     const o = await rest("orders", {
       method: "POST",
       body: JSON.stringify({ unit_id: FIXTURE.unitId, channel: "table", total_price: 0.01 }),
     });
+    expect([401, 403]).toContain(o.status);
+  }, TEST_TIMEOUT);
+
+  it("cannot insert order items", async () => {
     const i = await rest("order_items", {
       method: "POST",
       body: JSON.stringify({
@@ -83,37 +105,160 @@ describe("1C · anonymous surface is exactly 401/403", () => {
         total_price: 0.01,
       }),
     });
-    expect([401, 403]).toContain(o.status);
     expect([401, 403]).toContain(i.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
-  it("cannot run administrative RPCs", async () => {
+  it("cannot read the notification outbox", async () => {
+    const r = await rest("notification_outbox?select=id");
+    expect([401, 403]).toContain(r.status);
+  }, TEST_TIMEOUT);
+
+  it("cannot reset a unit", async () => {
     const reset = await rest("rpc/reset_unit_data", {
       method: "POST",
       body: JSON.stringify({ _unit_id: FIXTURE.unitId }),
     });
+    expect([401, 403]).toContain(reset.status);
+  }, TEST_TIMEOUT);
+
+  it("cannot decide a bill payment", async () => {
     const decide = await rest("rpc/decide_bill_payment", {
       method: "POST",
-      body: JSON.stringify({ _payment_id: "00000000-0000-0000-0000-000000000000", _approve: true }),
+      body: JSON.stringify({ _payment_id: uuid(), _approve: true }),
     });
-    expect([401, 403]).toContain(reset.status);
     expect([401, 403]).toContain(decide.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
+
+  it("cannot claim a receipt directly", async () => {
+    const r = await rest("rpc/claim_bill_payment_receipt", {
+      method: "POST",
+      body: JSON.stringify({ _payment_id: uuid() }),
+    });
+    expect([401, 403, 404]).toContain(r.status);
+  }, TEST_TIMEOUT);
 });
 
 describe("1C · QR token", () => {
   it("a valid token opens the table", async () => {
-    const r = await fn("public-table-session", { action: "get_table", tableToken: FIXTURE.tableToken });
+    const r = await fn("public-table-session", {
+      action: "get_table",
+      tableToken: FIXTURE.tableToken,
+    });
     expect(r.status).toBe(200);
     expect(r.json.table.number).toBe(9001);
-    // The token itself is never echoed back
     expect(JSON.stringify(r.json)).not.toContain(FIXTURE.tableToken);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
   it("the real internal table UUID is rejected (old QR codes are dead)", async () => {
     const r = await fn("public-table-session", { action: "get_table", tableToken: FIXTURE.tableId });
     expect([401, 403]).toContain(r.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
+});
+
+/** Reads the QA bill and returns its real remaining balance. */
+async function remainingBalance(): Promise<number> {
+  const bill = await fn("public-table-session", {
+    action: "get_bill",
+    tableToken: FIXTURE.tableToken,
+  });
+  const orders = (bill.json.orders ?? []) as Array<{ total_price: number }>;
+  const payments = (bill.json.payments ?? []) as Array<{ amount: number; status?: string }>;
+  const total = orders.reduce((s, o) => s + Number(o.total_price), 0);
+  const reserved = payments
+    .filter((p) => (p.status ?? "confirmed") !== "rejected" && (p.status ?? "confirmed") !== "cancelled")
+    .reduce((s, p) => s + Number(p.amount), 0);
+  return Math.round((total - reserved) * 100) / 100;
+}
+
+describe("1D · concurrent payments on a bill with a known balance", () => {
+  let balance = 0;
+  let half = 0;
+
+  beforeAll(async () => {
+    // Controlled preparation: top the QA bill up until the balance is workable.
+    balance = await remainingBalance();
+    for (let i = 0; balance < 20 && i < 4; i++) {
+      await fn("create-public-table-order", {
+        tableToken: FIXTURE.tableToken,
+        payment_method: "pix",
+        items: [{ product_id: FIXTURE.productId, quantity: 2 }],
+      });
+      balance = await remainingBalance();
+    }
+    expect(balance).toBeGreaterThanOrEqual(20);
+    // Each request fits on its own; together they exceed the balance.
+    half = Math.round(balance * 60) / 100;
+  }, TEST_TIMEOUT);
+
+  it("two simultaneous payments that individually fit, but together do not, create only one", async () => {
+    const [a, b] = await Promise.all([payment(half), payment(half)]);
+    const statuses = [a.status, b.status].sort();
+
+    expect(statuses).toEqual([200, 400]);
+    // No duplicate-key 500 leaking from the database
+    expect(a.status).not.toBe(500);
+    expect(b.status).not.toBe(500);
+
+    const created = [a, b].filter((r) => r.status === 200);
+    expect(created).toHaveLength(1);
+    expect(Number(created[0].json.payment.amount)).toBeCloseTo(half, 2);
+    expect(created[0].json.payment.status).toBe("pending");
+  }, TEST_TIMEOUT);
+
+  it("the remaining balance already accounts for the reserved payment", async () => {
+    const tooMuch = await payment(half);
+    expect(tooMuch.status).toBe(400);
+    expect(String(tooMuch.json.error)).toMatch(/saldo|Valor/i);
+  }, TEST_TIMEOUT);
+
+
+  it("two calls with the same idempotency key return the same payment", async () => {
+    const key = uuid();
+    const [a, b] = await Promise.all([payment(5, key), payment(5, key)]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(a.json.payment.id).toBe(b.json.payment.id);
+    expect(a.json.payment.duplicate || b.json.payment.duplicate).toBe(true);
+  }, TEST_TIMEOUT);
+});
+
+describe("1D · a pending payment never produces a receipt", () => {
+  it("the public partial_payment receipt endpoint is gone (410)", async () => {
+    const bill = await fn("public-table-session", {
+      action: "get_bill",
+      tableToken: FIXTURE.tableToken,
+    });
+    const orderId = bill.json.orders?.[0]?.id as string;
+    expect(orderId).toBeTruthy();
+
+    const pendingId = bill.json.payments?.find((p: any) => p.status === "pending")?.id;
+    expect(pendingId).toBeTruthy();
+
+    const r = await fn("send-order-notification", {
+      orderId,
+      status: "partial_payment",
+      unitId: FIXTURE.unitId,
+      tableToken: FIXTURE.tableToken,
+      paymentId: pendingId,
+    });
+    // 403: partial_payment is no longer a public status; 410 if it ever reaches the handler
+    expect([403, 410]).toContain(r.status);
+  }, TEST_TIMEOUT);
+
+  it("a visitor cannot ask for a confirmed receipt", async () => {
+    const r = await fn("send-bill-receipt", { paymentId: uuid() });
+    expect(r.status).toBe(401);
+    expect(JSON.stringify(r.json)).not.toMatch(/api_token|service_role|eyJ/);
+  }, TEST_TIMEOUT);
+
+  it("the bill never presents pending money as paid", async () => {
+    const bill = await fn("public-table-session", {
+      action: "get_bill",
+      tableToken: FIXTURE.tableToken,
+    });
+    const confirmed = (bill.json.payments ?? []).filter((p: any) => p.status === "confirmed");
+    expect(confirmed).toHaveLength(0);
+  }, TEST_TIMEOUT);
 });
 
 describe("1C · public order pricing is server-side", () => {
@@ -135,7 +280,7 @@ describe("1C · public order pricing is server-side", () => {
     });
     expect(r.status).toBe(200);
     expect(Number(r.json.order.total_price)).toBeCloseTo(FIXTURE.productPrice, 2);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
   it("a product from another unit is rejected", async () => {
     const r = await fn("create-public-table-order", {
@@ -144,126 +289,14 @@ describe("1C · public order pricing is server-side", () => {
       items: [{ product_id: FIXTURE.foreignProductId, quantity: 1 }],
     });
     expect(r.status).toBe(400);
-  }, TIMEOUT);
-});
-
-describe("1C · bill payment idempotency and concurrency", () => {
-  it("two calls with the same idempotency key return the same payment", async () => {
-    const key = crypto.randomUUID();
-    const body = {
-      tableToken: FIXTURE.tableToken,
-      idempotency_key: key,
-      amount: 1,
-      customer_name: "QA",
-      customer_phone: "11999990000",
-      payment_method: "pix",
-      split_type: "custom",
-    };
-    const [a, b] = await Promise.all([
-      fn("create-bill-payment", body),
-      fn("create-bill-payment", body),
-    ]);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
-    expect(a.json.payment.id).toBe(b.json.payment.id);
-    expect(a.json.payment.duplicate || b.json.payment.duplicate).toBe(true);
-  }, TIMEOUT);
-
-  it("concurrent payments never exceed the remaining balance", async () => {
-    const mk = (amount: number) =>
-      fn("create-bill-payment", {
-        tableToken: FIXTURE.tableToken,
-        idempotency_key: crypto.randomUUID(),
-        amount,
-        customer_name: "QA",
-        customer_phone: "11999990000",
-        payment_method: "pix",
-        split_type: "custom",
-      });
-    // Far above any possible open bill for the QA table.
-    const results = await Promise.all([mk(99_999), mk(99_999)]);
-    for (const r of results) {
-      expect(r.status).toBe(400);
-      expect(String(r.json.error)).toMatch(/saldo|Valor/i);
-    }
-  }, TIMEOUT);
-});
-
-describe("1C · partial payment receipt uses database values only", () => {
-  it("ignores a browser-sent amount and refuses a second receipt", async () => {
-    // 1. a real payment on the QA table
-    const created = await fn("create-bill-payment", {
-      tableToken: FIXTURE.tableToken,
-      idempotency_key: crypto.randomUUID(),
-      amount: 1.23,
-      customer_name: "QA",
-      customer_phone: "11999990000",
-      payment_method: "pix",
-      split_type: "custom",
-    });
-    expect(created.status).toBe(200);
-    const paymentId = created.json.payment.id as string;
-
-    const bill = await fn("public-table-session", { action: "get_bill", tableToken: FIXTURE.tableToken });
-    const orderId = bill.json.orders?.[0]?.id as string;
-    expect(orderId).toBeTruthy();
-
-    // 2. first receipt — hostile paidAmount must be ignored by the server
-    const first = await fn("send-order-notification", {
-      orderId,
-      status: "partial_payment",
-      unitId: FIXTURE.unitId,
-      tableToken: FIXTURE.tableToken,
-      paymentId,
-      billData: { paidAmount: 99999, customerPhone: "5511000000000", totalAmount: 99999 },
-    });
-    // WhatsApp is not configured on the QA unit, so the send is skipped —
-    // but the receipt was already claimed from the database.
-    expect(first.status).toBe(200);
-
-    // 3. the same payment can never produce a second receipt
-    const second = await fn("send-order-notification", {
-      orderId,
-      status: "partial_payment",
-      unitId: FIXTURE.unitId,
-      tableToken: FIXTURE.tableToken,
-      paymentId,
-    });
-    expect(second.status).toBe(409);
-  }, TIMEOUT);
-
-  it("rejects a partial receipt without a payment id", async () => {
-    const bill = await fn("public-table-session", { action: "get_bill", tableToken: FIXTURE.tableToken });
-    const orderId = bill.json.orders?.[0]?.id as string;
-    const r = await fn("send-order-notification", {
-      orderId,
-      status: "partial_payment",
-      unitId: FIXTURE.unitId,
-      tableToken: FIXTURE.tableToken,
-    });
-    expect(r.status).toBe(400);
-  }, TIMEOUT);
-
-  it("rejects an unknown payment id", async () => {
-    const bill = await fn("public-table-session", { action: "get_bill", tableToken: FIXTURE.tableToken });
-    const orderId = bill.json.orders?.[0]?.id as string;
-    const r = await fn("send-order-notification", {
-      orderId,
-      status: "partial_payment",
-      unitId: FIXTURE.unitId,
-      tableToken: FIXTURE.tableToken,
-      paymentId: "00000000-0000-0000-0000-000000000000",
-    });
-    expect(r.status).toBe(404);
-  }, TIMEOUT);
-
+  }, TEST_TIMEOUT);
 });
 
 describe("1C · webhooks", () => {
   it("stripe rejects a missing signature", async () => {
     const r = await fn("stripe-webhook", {});
     expect([400, 503]).toContain(r.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
   it("stripe rejects a forged signature", async () => {
     const r = await fn(
@@ -272,7 +305,7 @@ describe("1C · webhooks", () => {
       { headers: { "stripe-signature": "t=1,v1=deadbeef" } },
     );
     expect([400, 503]).toContain(r.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 
   it("whatsapp rejects a missing or wrong secret", async () => {
     const none = await fn("whatsapp-webhook", { event: "messages.upsert", data: {} });
@@ -283,5 +316,5 @@ describe("1C · webhooks", () => {
     );
     expect([401, 503]).toContain(none.status);
     expect([401, 503]).toContain(wrong.status);
-  }, TIMEOUT);
+  }, TEST_TIMEOUT);
 });

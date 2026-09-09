@@ -296,7 +296,9 @@ serve(async (req) => {
 
     // ---- Public (unauthenticated) callers: capability token required ----
     if (!isStaff) {
-      const publicStatuses = new Set(["confirmed", "bill_close", "partial_payment"]);
+      // partial_payment is NO LONGER a public status: a receipt may only be
+      // produced after the operator confirms the payment (send-bill-receipt).
+      const publicStatuses = new Set(["confirmed", "bill_close"]);
       if (!publicStatuses.has(status)) {
         return new Response(JSON.stringify({ success: false, error: "Status não permitido" }), {
           status: 403,
@@ -350,65 +352,15 @@ serve(async (req) => {
         });
       }
 
-      // ---- Partial payment: every value comes from the database ----
+      // ---- Pending payments never produce a receipt ----
       if (status === "partial_payment") {
-        const paymentId = String(rawBody?.paymentId ?? "");
-        if (!UUID_RE.test(paymentId)) {
-          return new Response(JSON.stringify({ success: false, error: "paymentId obrigatório" }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-
-        // Atomically claims the receipt: the payment must exist, belong to the
-        // table behind the token, not be rejected/cancelled, and never have
-        // been notified before. Amount, phone, name and balance come from the DB.
-        const { data: claimed, error: claimError } = await supabase.rpc(
-          "claim_bill_payment_notification",
-          { _payment_id: paymentId, _table_token: tableToken },
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: "Comprovante só é emitido após a confirmação do estabelecimento",
+          }),
+          { status: 410, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
-
-        if (claimError) {
-          const msg = claimError.message || "";
-          const map: Record<string, [string, number]> = {
-            INVALID_TABLE_TOKEN: ["Token de mesa inválido", 401],
-            PAYMENT_NOT_FOUND: ["Pagamento não encontrado", 404],
-            PAYMENT_TABLE_MISMATCH: ["Pagamento não pertence a esta mesa", 403],
-            PAYMENT_NOT_ELIGIBLE: ["Pagamento não elegível para comprovante", 403],
-            ALREADY_NOTIFIED: ["Comprovante já enviado", 409],
-          };
-          for (const key of Object.keys(map)) {
-            if (msg.includes(key)) {
-              return new Response(JSON.stringify({ success: false, error: map[key][0] }), {
-                status: map[key][1],
-                headers: { ...corsHeaders, "Content-Type": "application/json" },
-              });
-            }
-          }
-          return new Response(JSON.stringify({ success: false, error: "Falha ao validar pagamento" }), {
-            status: 500,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-
-        const c = claimed as Record<string, unknown>;
-        if (String(c.unit_id) !== unitId) {
-          return new Response(JSON.stringify({ success: false, error: "Unidade inválida" }), {
-            status: 403,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-
-        billData = {
-          totalAmount: Number(c.total_amount),
-          paidAmount: Number(c.amount),
-          totalPaid: Number(c.total_paid),
-          remainingBalance: Number(c.remaining_balance),
-          customerName: String(c.customer_name),
-          customerPhone: String(c.customer_phone),
-          splitType: String(c.split_type),
-          paymentsCount: Number(c.payments_count),
-        };
       } else {
         // Server-side recomputation: never trust client billData
         const requestedPhone = String(
@@ -719,104 +671,10 @@ serve(async (req) => {
         break;
 
       case "partial_payment":
-        // Partial payment message
-        if (isPartialPaymentData(billData)) {
-          const { 
-            paidAmount, 
-            totalPaid, 
-            remainingBalance, 
-            customerName: payerName, 
-            customerPhone: payerPhone,
-            splitType,
-            totalAmount: partialTotalAmount,
-            paymentsCount
-          } = billData;
-          
-          // Override phone with payer phone
-          order.customer_phone = payerPhone;
-          
-          // Format currency values
-          const formattedPaid = new Intl.NumberFormat("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          }).format(paidAmount);
-          
-          const formattedTotalPaid = new Intl.NumberFormat("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          }).format(totalPaid);
-          
-          const formattedRemaining = new Intl.NumberFormat("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          }).format(remainingBalance);
-          
-          const formattedTotalBill = new Intl.NumberFormat("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          }).format(partialTotalAmount);
-          
-          // Generate Pix code for the paid amount
-          let partialPixCode: string | null = null;
-          if (unitSettings?.pix_key && paidAmount > 0) {
-            try {
-              partialPixCode = generatePixCode(
-                unitSettings.pix_key,
-                unitSettings.pix_merchant_name || unitInfo?.name || "RESTAURANTE",
-                unitSettings.pix_merchant_city || "BRASIL",
-                paidAmount,
-                `PGTO${paymentsCount}`
-              );
-            } catch (e) {
-              console.error("Error generating partial payment Pix code:", e);
-            }
-          }
-          
-          // Get split type label
-          const splitLabel = splitType === "equal" ? "Divisão por pessoas" 
-            : splitType === "by_order" ? "Divisão por pedido" 
-            : "Valor personalizado";
-          
-          if (remainingBalance <= 0.01) {
-            // Bill fully paid
-            message = `🎉 *Conta Totalmente Paga!*\n\n` +
-              `Olá ${payerName}! Você completou o pagamento da Mesa ${tableNumber || ""}.\n\n` +
-              `💰 *Seu pagamento: ${formattedPaid}*\n` +
-              `📋 ${splitLabel}\n\n` +
-              `━━━━━━━━━━━━━━━━\n` +
-              `✅ *Total pago: ${formattedTotalPaid}*\n` +
-              `📊 Conta: ${formattedTotalBill}\n` +
-              `━━━━━━━━━━━━━━━━\n`;
-            
-            if (partialPixCode) {
-              message += `\n📱 *Código Pix (comprovante):*\n\`\`\`${partialPixCode}\`\`\`\n`;
-            }
-            
-            message += `\n🙏 Obrigado pela preferência! Volte sempre! 💚`;
-          } else {
-            // Partial payment - still has remaining balance
-            message = `💳 *Pagamento Parcial - Mesa ${tableNumber || ""}*\n\n` +
-              `Olá ${payerName}! Seu pagamento foi registrado.\n\n` +
-              `💰 *Valor pago: ${formattedPaid}*\n` +
-              `📋 ${splitLabel}\n\n` +
-              `━━━━━━━━━━━━━━━━\n` +
-              `📊 *Status da Conta:*\n` +
-              `• Total: ${formattedTotalBill}\n` +
-              `• Pago: ${formattedTotalPaid}\n` +
-              `• Restante: ${formattedRemaining}\n` +
-              `━━━━━━━━━━━━━━━━\n`;
-            
-            if (partialPixCode) {
-              message += `\n📱 *Pague via Pix:*\n` +
-                `Copie o código abaixo:\n\n` +
-                `\`\`\`${partialPixCode}\`\`\`\n`;
-            }
-            
-            message += `\nObrigado! 💚`;
-          }
-        } else {
-          message = `💳 *Pagamento Registrado*\n\nObrigado!`;
-        }
+        // Deprecated here: confirmed receipts are sent by send-bill-receipt.
+        message =
+          `🕒 *Solicitação de pagamento registrada*\n\n` +
+          `Aguardando confirmação do estabelecimento.`;
         break;
 
       case "confirmed":
