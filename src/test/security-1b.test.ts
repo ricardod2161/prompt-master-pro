@@ -3,8 +3,7 @@
  * CORREÇÃO 1B — real security tests against the live (published) backend.
  * These exercise the anonymous surface exactly as an attacker would.
  *
- * Mutating tests (creating a real order) only run when
- * VITE_SECURITY_TEST_TABLE_TOKEN is set, so CI never pollutes production data.
+ * Positive-path coverage lives in security-1c.test.ts (QA fixture, no skips).
  */
 import { describe, it, expect, beforeAll } from "vitest";
 
@@ -36,8 +35,6 @@ async function fn(name: string, body: unknown, headers: Record<string, string> =
   return { status: res.status, json };
 }
 
-const TOKEN = import.meta.env.VITE_SECURITY_TEST_TABLE_TOKEN as string | undefined;
-const OTHER_UNIT_PRODUCT = import.meta.env.VITE_SECURITY_TEST_FOREIGN_PRODUCT as string | undefined;
 
 beforeAll(() => {
   expect(URL, "VITE_SUPABASE_URL must be defined").toBeTruthy();
@@ -121,13 +118,6 @@ describe("public table session requires a valid QR token", () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 
-  it.runIf(!!TOKEN)("accepts a valid token and never leaks the token back", async () => {
-    const r = await fn("public-table-session", { action: "get_table", tableToken: TOKEN });
-    expect(r.status).toBe(200);
-    expect(r.json.table).toBeTruthy();
-    expect(JSON.stringify(r.json)).not.toContain(TOKEN as string);
-    expect(JSON.stringify(r.json)).not.toContain("public_token");
-  });
 });
 
 describe("public order creation is server-priced", () => {
@@ -139,51 +129,8 @@ describe("public order creation is server-priced", () => {
     expect(r.status).toBeGreaterThanOrEqual(400);
   });
 
-  it.runIf(!!TOKEN)("rejects an empty or oversized cart", async () => {
-    const empty = await fn("create-public-table-order", { tableToken: TOKEN, items: [] });
-    const huge = await fn("create-public-table-order", {
-      tableToken: TOKEN,
-      items: [{ product_id: "00000000-0000-0000-0000-000000000000", quantity: 100000 }],
-    });
-    expect(empty.status).toBeGreaterThanOrEqual(400);
-    expect(huge.status).toBeGreaterThanOrEqual(400);
-  });
 
-  it.runIf(!!TOKEN && !!OTHER_UNIT_PRODUCT)("rejects a product from another unit", async () => {
-    const r = await fn("create-public-table-order", {
-      tableToken: TOKEN,
-      items: [{ product_id: OTHER_UNIT_PRODUCT, quantity: 1 }],
-    });
-    expect(r.status).toBeGreaterThanOrEqual(400);
-  });
 
-  it.runIf(!!TOKEN && !!import.meta.env.VITE_SECURITY_TEST_PRODUCT)(
-    "ignores tampered prices sent by the browser",
-    async () => {
-      const productId = import.meta.env.VITE_SECURITY_TEST_PRODUCT as string;
-      const realPrice = Number(import.meta.env.VITE_SECURITY_TEST_PRODUCT_PRICE);
-      const r = await fn("create-public-table-order", {
-        tableToken: TOKEN,
-        items: [
-          {
-            product_id: productId,
-            quantity: 1,
-            // hostile payload — must be ignored by the server
-            unit_price: 0.01,
-            total_price: 0.01,
-            product_name: "Grátis",
-          },
-        ],
-        total_price: 0.01,
-        unit_id: "00000000-0000-0000-0000-000000000000",
-      });
-      // The public endpoint is rate limited; a 429 here is a valid outcome
-      // and never a price acceptance.
-      if (r.status === 429) return;
-      expect(r.status).toBe(200);
-      expect(Number(r.json.order.total_price)).toBeCloseTo(realPrice, 2);
-    },
-  );
 });
 
 describe("bill payments", () => {
@@ -192,12 +139,6 @@ describe("bill payments", () => {
     expect(r.status).toBeGreaterThanOrEqual(400);
   });
 
-  it.runIf(!!TOKEN)("rejects a non-positive or absurd amount", async () => {
-    const zero = await fn("create-bill-payment", { tableToken: TOKEN, amount: 0, customer_phone: "11999999999" });
-    const huge = await fn("create-bill-payment", { tableToken: TOKEN, amount: 999999, customer_phone: "11999999999" });
-    expect(zero.status).toBeGreaterThanOrEqual(400);
-    expect(huge.status).toBeGreaterThanOrEqual(400);
-  });
 });
 
 describe("webhooks", () => {
