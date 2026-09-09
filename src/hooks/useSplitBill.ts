@@ -156,30 +156,9 @@ export function useSplitBill(
 
       const paymentData = insertedResponse.payment as BillPayment;
 
-      // 2. WhatsApp receipt: the browser only points at the payment.
-      //    Amount, phone, name and balance are read from the database by the
-      //    server, which also guarantees a single receipt per payment.
-      const referenceOrder = orders[0];
-      if (referenceOrder && paymentData?.id) {
-        try {
-          await supabase.functions.invoke("send-order-notification", {
-            body: {
-              orderId: referenceOrder.id,
-              status: "partial_payment",
-              unitId,
-              tableToken,
-              paymentId: paymentData.id,
-            },
-          });
-        } catch (e) {
-          console.error("Error sending partial payment notification:", e);
-          // Don't throw - payment was registered successfully
-        }
-      }
-
-
-      // 3. Bill closing/table freeing is NOT done here: it depends on the
-      // operator confirming the payment (or a verified Stripe webhook).
+      // 2. NO receipt is sent here. The payment is created as `pending`; the
+      //    WhatsApp receipt is queued by the database only when the operator
+      //    confirms it (decide_bill_payment -> notification outbox).
       return {
         payment: paymentData,
         billFullyPaid: false,

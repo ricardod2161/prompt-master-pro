@@ -936,6 +936,66 @@ export type Database = {
           },
         ]
       }
+      notification_outbox: {
+        Row: {
+          attempts: number
+          created_at: string
+          id: string
+          last_error: string | null
+          lease_id: string | null
+          locked_at: string | null
+          payment_id: string | null
+          sent_at: string | null
+          status: string
+          type: string
+          unit_id: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          lease_id?: string | null
+          locked_at?: string | null
+          payment_id?: string | null
+          sent_at?: string | null
+          status?: string
+          type: string
+          unit_id: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          lease_id?: string | null
+          locked_at?: string | null
+          payment_id?: string | null
+          sent_at?: string | null
+          status?: string
+          type?: string
+          unit_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_outbox_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "bill_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_outbox_unit_id_fkey"
+            columns: ["unit_id"]
+            isOneToOne: false
+            referencedRelation: "units"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           action_url: string | null
@@ -1497,6 +1557,7 @@ export type Database = {
           event_type: string
           id: string
           last_error: string | null
+          lease_id: string | null
           locked_at: string | null
           order_id: string | null
           payload: Json
@@ -1514,6 +1575,7 @@ export type Database = {
           event_type: string
           id?: string
           last_error?: string | null
+          lease_id?: string | null
           locked_at?: string | null
           order_id?: string | null
           payload?: Json
@@ -1531,6 +1593,7 @@ export type Database = {
           event_type?: string
           id?: string
           last_error?: string | null
+          lease_id?: string | null
           locked_at?: string | null
           order_id?: string | null
           payload?: Json
@@ -2057,9 +2120,18 @@ export type Database = {
         Args: { _daily?: number; _monthly?: number; _system_slug: string }
         Returns: undefined
       }
-      claim_bill_payment_notification: {
-        Args: { _payment_id: string; _table_token: string }
+      claim_bill_payment_receipt: {
+        Args: { _payment_id: string; _table_token?: string }
         Returns: Json
+      }
+      complete_bill_payment_receipt: {
+        Args: {
+          _error?: string
+          _lease: string
+          _outbox_id: string
+          _success: boolean
+        }
+        Returns: boolean
       }
       consume_marketing_credit: {
         Args: { _unit_id: string; _user_id: string }
@@ -2167,28 +2239,41 @@ export type Database = {
         Args: { _table_id: string }
         Returns: string
       }
-      stripe_apply_payment: {
-        Args: {
-          _amount: number
-          _currency: string
-          _event_id: string
-          _order_id: string
-          _session_id: string
-          _unit_id: string
-        }
-        Returns: Json
-      }
+      stripe_apply_payment:
+        | {
+            Args: {
+              _amount: number
+              _currency: string
+              _event_id: string
+              _order_id: string
+              _session_id: string
+              _unit_id: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              _amount: number
+              _currency: string
+              _event_id: string
+              _lease?: string
+              _order_id: string
+              _session_id: string
+              _unit_id: string
+            }
+            Returns: Json
+          }
       stripe_claim_event: {
         Args: { _event_id: string; _event_type: string }
-        Returns: string
+        Returns: Json
       }
       stripe_fail_event: {
-        Args: { _event_id: string; _reason: string }
-        Returns: undefined
+        Args: { _event_id: string; _lease?: string; _reason: string }
+        Returns: boolean
       }
       stripe_finish_event: {
-        Args: { _event_id: string; _reason?: string }
-        Returns: undefined
+        Args: { _event_id: string; _lease?: string; _reason?: string }
+        Returns: boolean
       }
     }
     Enums: {

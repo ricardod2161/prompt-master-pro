@@ -1,0 +1,2 @@
+REVOKE ALL ON public.notification_outbox FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;
