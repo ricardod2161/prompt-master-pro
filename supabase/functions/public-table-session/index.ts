@@ -75,8 +75,10 @@ serve(async (req) => {
 
       const { data: payments } = await admin
         .from("bill_payments")
-        .select("id, amount, payment_method, split_type, split_details, created_at, customer_name")
+        .select("id, amount, payment_method, split_type, split_details, created_at, customer_name, status")
         .eq("table_id", tableId)
+        .neq("status", "cancelled")
+        .neq("status", "rejected")
         .order("created_at", { ascending: true });
 
       // Sanitized DTOs — no phone numbers, no internal notes/admin identifiers
@@ -104,12 +106,14 @@ serve(async (req) => {
           payment_method: p.payment_method,
           split_type: p.split_type,
           split_details: p.split_details,
+          status: p.status,
           created_at: p.created_at,
           customer_name: maskName(p.customer_name),
           table_id: tableId,
           unit_id: unitId,
         })),
       });
+
     }
 
     return json({ error: "action inválida" }, 400);

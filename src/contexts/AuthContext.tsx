@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback, useRef } from "react";
 import { User, Session } from "@supabase/supabase-js";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { SubscriptionTier } from "@/lib/subscription-tiers";
+
 
 export interface SubscriptionState {
   subscribed: boolean;
@@ -45,6 +47,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [subscription, setSubscription] = useState<SubscriptionState>(defaultSubscription);
   const [isSubscriptionLoading, setIsSubscriptionLoading] = useState(false);
   const subscriptionCheckInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+  const queryClient = useQueryClient();
+
 
   const checkSubscription = useCallback(async () => {
     const { data: { session: currentSession } } = await supabase.auth.getSession();
@@ -174,7 +178,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     await supabase.auth.signOut();
     setSubscription(defaultSubscription);
+
+    // Clear every private cache: react-query, unit selection and service worker caches.
+    queryClient.clear();
+    try {
+      localStorage.removeItem("selectedUnitId");
+      sessionStorage.clear();
+    } catch {
+      /* storage may be unavailable */
+    }
+    if (typeof caches !== "undefined") {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      } catch {
+        /* ignore */
+      }
+    }
   };
+
 
   const resetPassword = async (email: string) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {

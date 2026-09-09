@@ -46,6 +46,29 @@ serve(async (req) => {
     const allowedSplit = new Set(["equal", "by_order", "custom"]);
     const st = allowedSplit.has(String(split_type)) ? String(split_type) : "equal";
 
+    // Never trust the browser: the payment is always created as PENDING and
+    // must be confirmed by an authenticated operator (cash/pix) or by a
+    // verified Stripe webhook.
+    const { data: openOrders } = await admin
+      .from("orders")
+      .select("total_price")
+      .eq("table_id", table_id)
+      .in("status", ["pending", "preparing", "ready", "delivered"]);
+
+    const billTotal = (openOrders ?? []).reduce((s, o: any) => s + Number(o.total_price), 0);
+
+    const { data: confirmed } = await admin
+      .from("bill_payments")
+      .select("amount")
+      .eq("table_id", table_id)
+      .in("status", ["confirmed", "pending"]);
+
+    const alreadyRegistered = (confirmed ?? []).reduce((s, p: any) => s + Number(p.amount), 0);
+    const remaining = billTotal - alreadyRegistered;
+
+    if (billTotal <= 0) return json({ error: "Não há conta aberta para esta mesa" }, 400);
+    if (amt > remaining + 0.01) return json({ error: "Valor excede o saldo restante da conta" }, 400);
+
     const { data, error } = await admin
       .from("bill_payments")
       .insert({
@@ -57,10 +80,12 @@ serve(async (req) => {
         payment_method: pm,
         split_type: st,
         split_details: split_details ?? {},
+        status: "pending",
       })
-      .select()
+      .select("id, table_id, unit_id, amount, customer_name, payment_method, split_type, split_details, status, created_at")
       .single();
     if (error) return json({ error: error.message }, 500);
+
 
     return json({ payment: data });
   } catch (e) {

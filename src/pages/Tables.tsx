@@ -21,6 +21,8 @@ import { useTables, useCreateTable, useDeleteTable, useUpdateTableStatus, useGen
 import { useOrders } from "@/hooks/useOrders";
 import { useTableBill } from "@/hooks/useTableBill";
 import { useUnit } from "@/contexts/UnitContext";
+import { PendingBillPayments } from "@/components/tables/PendingBillPayments";
+
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
@@ -1002,6 +1004,11 @@ export default function Tables() {
             avgOccupiedTime={avgOccupiedTime}
           />
         )}
+
+        {/* Payments awaiting operator confirmation */}
+        <PendingBillPayments unitId={selectedUnit?.id} />
+
+
 
         {/* Filters & Sort */}
         {tables.length > 0 && (

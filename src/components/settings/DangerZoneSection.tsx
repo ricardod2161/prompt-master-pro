@@ -49,7 +49,6 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
     try {
       const { error } = await supabase.rpc("reset_unit_data", {
         _unit_id: unitId,
-        _user_id: user.id,
       });
 
       if (error) throw error;
@@ -72,10 +71,12 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
     try {
       const { error } = await supabase.rpc("reset_order_counter", {
         _unit_id: unitId,
-        _user_id: user.id,
       });
       if (error) throw error;
-      toast({ title: "Contador resetado", description: "O próximo pedido começará do #1." });
+      toast({
+        title: "Solicitação registrada",
+        description: "A numeração continua crescente para não afetar outras unidades.",
+      });
     } catch (err: any) {
       toast({ title: "Erro ao resetar contador", description: err.message || "Erro desconhecido", variant: "destructive" });
     } finally {
@@ -83,6 +84,7 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
       setShowCounterConfirm(false);
     }
   };
+
 
   return (
     <>

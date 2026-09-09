@@ -50,3 +50,15 @@ verify_jwt = false
 
 [functions.admin-access-override]
 verify_jwt = false
+
+[functions.stripe-webhook]
+verify_jwt = false
+
+[functions.public-tracking]
+verify_jwt = false
+
+[functions.public-table-session]
+verify_jwt = false
+
+[functions.create-bill-payment]
+verify_jwt = false
