@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * CORREÇÃO 1B — real security tests against the live (published) backend.
  * These exercise the anonymous surface exactly as an attacker would.
@@ -26,7 +27,7 @@ async function fn(name: string, body: unknown, headers: Record<string, string> =
     headers: { ...restHeaders, ...headers },
     body: JSON.stringify(body),
   });
-  let json: any = null;
+  let json: Record<string, unknown> & { [k: string]: any } | null = null;
   try {
     json = await res.json();
   } catch {
