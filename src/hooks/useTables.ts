@@ -97,6 +97,22 @@ export function useCreateTable() {
   });
 }
 
+export const OPEN_BILL_MESSAGE =
+  "Esta mesa possui uma conta aberta. Confirme, rejeite ou cancele os pagamentos e encerre os pedidos antes de liberar.";
+
+function translateTableError(error: Error): string {
+  const msg = error.message || "";
+  if (msg.includes("OPEN_BILL")) return OPEN_BILL_MESSAGE;
+  if (msg.includes("FORBIDDEN")) return "Você não tem permissão para alterar esta mesa.";
+  if (msg.includes("NOT_AUTHENTICATED")) return "Sessão expirada. Entre novamente.";
+  if (msg.includes("REASON_REQUIRED")) return "Informe um motivo para o cancelamento.";
+  return msg;
+}
+
+/**
+ * Status changes always go through the server. Freeing a table is a
+ * transactional operation that also closes the open table session.
+ */
 export function useUpdateTableStatus() {
   const queryClient = useQueryClient();
 
@@ -108,18 +124,51 @@ export function useUpdateTableStatus() {
       tableId: string;
       status: TableStatus;
     }) => {
-      const { error } = await supabase
-        .from("tables")
-        .update({ status })
-        .eq("id", tableId);
+      const { error } = await supabase.rpc("set_table_status", {
+        _table_id: tableId,
+        _status: status,
+      });
 
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ["tables"] });
+      queryClient.refetchQueries({ queryKey: ["orders"] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Não foi possível alterar a mesa",
+        description: translateTableError(error),
+        variant: "destructive",
+      });
     },
   });
 }
+
+/** Frees the table and closes its session in a single server transaction. */
+export function useReleaseTable() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (tableId: string) => {
+      const { error } = await supabase.rpc("release_table", { _table_id: tableId });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.refetchQueries({ queryKey: ["tables"] });
+      queryClient.refetchQueries({ queryKey: ["orders"] });
+      toast({ title: "Mesa liberada" });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Conta aberta",
+        description: translateTableError(error),
+        variant: "destructive",
+      });
+    },
+  });
+}
+
 
 export function useDeleteTable() {
   const queryClient = useQueryClient();

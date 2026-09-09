@@ -1640,6 +1640,7 @@ export type Database = {
           closed_by: string | null
           created_at: string
           id: string
+          is_legacy_unscoped: boolean
           opened_at: string
           opened_by: string | null
           status: string
@@ -1652,6 +1653,7 @@ export type Database = {
           closed_by?: string | null
           created_at?: string
           id?: string
+          is_legacy_unscoped?: boolean
           opened_at?: string
           opened_by?: string | null
           status?: string
@@ -1664,6 +1666,7 @@ export type Database = {
           closed_by?: string | null
           created_at?: string
           id?: string
+          is_legacy_unscoped?: boolean
           opened_at?: string
           opened_by?: string | null
           status?: string
@@ -2285,6 +2288,10 @@ export type Database = {
       }
       delete_order_cascade: { Args: { _order_id: string }; Returns: undefined }
       expire_pending_pix_transactions: { Args: never; Returns: number }
+      force_close_table_session: {
+        Args: { _reason: string; _table_id: string }
+        Returns: Json
+      }
       get_default_unit: { Args: { _user_id: string }; Returns: string }
       get_or_open_table_session: {
         Args: { _opened_by?: string; _table_id: string }
@@ -2322,11 +2329,20 @@ export type Database = {
       is_developer: { Args: { _user_id: string }; Returns: boolean }
       is_valid_order_access: { Args: { order_id: string }; Returns: boolean }
       open_table_session: { Args: { _table_id: string }; Returns: string }
+      qa_cleanup_run: { Args: { _run_id: string }; Returns: Json }
+      release_table: { Args: { _table_id: string }; Returns: Json }
       reset_order_counter: { Args: { _unit_id: string }; Returns: undefined }
       reset_unit_data: { Args: { _unit_id: string }; Returns: undefined }
       rotate_table_public_token: {
         Args: { _table_id: string }
         Returns: string
+      }
+      set_table_status: {
+        Args: {
+          _status: Database["public"]["Enums"]["table_status"]
+          _table_id: string
+        }
+        Returns: Json
       }
       stripe_apply_payment: {
         Args: {

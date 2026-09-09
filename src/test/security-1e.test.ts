@@ -63,24 +63,25 @@ const order = (quantity: number) =>
   });
 
 describe("1E · a conta pública é sempre a da ocupação atual", () => {
-  it("a conta expõe o identificador da ocupação atual", async () => {
+  it("a conta pública não expõe o identificador interno da ocupação", async () => {
     const r = await bill();
     expect(r.status).toBe(200);
-    expect(r.json).toHaveProperty("session_id");
+    expect(r.json).not.toHaveProperty("session_id");
+    expect(r.json).toHaveProperty("orders");
+    expect(r.json).toHaveProperty("payments");
   }, TEST_TIMEOUT);
 
   it("um novo pedido entra na mesma ocupação, sem abrir outra conta", async () => {
     const before = await bill();
+    const beforeIds = (before.json.orders ?? []).map((o: any) => o.id);
     const created = await order(1);
     expect(created.status).toBe(200);
 
     const after = await bill();
-    expect(after.json.session_id).toBeTruthy();
-    if (before.json.session_id) {
-      expect(after.json.session_id).toBe(before.json.session_id);
-    }
     const ids = (after.json.orders ?? []).map((o: any) => o.id);
     expect(ids).toContain(created.json.order.id);
+    // os pedidos anteriores da mesma ocupação continuam na conta
+    for (const id of beforeIds) expect(ids).toContain(id);
   }, TEST_TIMEOUT);
 
   it("duas aberturas simultâneas produzem uma única conta", async () => {
@@ -90,11 +91,11 @@ describe("1E · a conta pública é sempre a da ocupação atual", () => {
 
     const r = await bill();
     const ids = (r.json.orders ?? []).map((o: any) => o.id);
+    // os dois pedidos convivem na mesma conta
     expect(ids).toContain(a.json.order.id);
     expect(ids).toContain(b.json.order.id);
-    // uma única sessão aberta: os dois pedidos convivem na mesma conta
-    expect(r.json.session_id).toBeTruthy();
   }, TEST_TIMEOUT);
+
 
   it("o total da conta é exatamente a soma dos pedidos daquela ocupação", async () => {
     const r = await bill();
