@@ -7,7 +7,7 @@
  * O fechamento da conta (confirmação do operador) é validado no servidor,
  * fora desta suíte anônima; aqui provamos tudo que o cliente do QR enxerga.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 
 const FIXTURE = {
   tableId: "fc17792c-b2cc-4238-92a1-15913e758575",
