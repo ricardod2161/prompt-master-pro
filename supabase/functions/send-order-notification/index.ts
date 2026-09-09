@@ -252,7 +252,22 @@ serve(async (req) => {
     // Authentication & Authorization
     const authHeader = req.headers.get("Authorization");
     const bearer = authHeader?.startsWith("Bearer ") ? authHeader.replace("Bearer ", "") : null;
-    const isSupabaseKey = bearer === supabaseAnon || bearer === supabaseKey;
+    // A project API key (legacy anon JWT, publishable key or the service key)
+    // is NOT a user identity: those callers take the public/capability path.
+    const isProjectKey = (() => {
+      if (!bearer) return false;
+      if (bearer === supabaseAnon || bearer === supabaseKey) return true;
+      if (bearer.startsWith("sb_publishable_") || bearer.startsWith("sb_secret_")) return true;
+      try {
+        const payload = JSON.parse(atob(bearer.split(".")[1]));
+        // Project keys carry a role but never a user id.
+        return !payload?.sub && (payload?.role === "anon" || payload?.role === "service_role");
+      } catch {
+        return false;
+      }
+    })();
+    const isSupabaseKey = isProjectKey;
+
     let isStaff = false;
 
     if (bearer && !isSupabaseKey) {
