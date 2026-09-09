@@ -47,17 +47,12 @@ export default defineConfig(({ mode }) => ({
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         // Prevent the service worker from intercepting OAuth redirect routes
         navigateFallbackDenylist: [/^\/~oauth/, /^\/api\//],
+        // SECURITY: never cache backend responses (orders, customers, payments,
+        // WhatsApp, reports). Only public static assets are precached above.
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "supabase-cache",
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24 // 24 hours
-              }
-            }
+            urlPattern: ({ url }) => /supabase\.co$/i.test(url.hostname),
+            handler: "NetworkOnly"
           }
         ]
       }
