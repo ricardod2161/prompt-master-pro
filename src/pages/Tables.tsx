@@ -22,6 +22,7 @@ import { useOrders } from "@/hooks/useOrders";
 import { useTableBill } from "@/hooks/useTableBill";
 import { useUnit } from "@/contexts/UnitContext";
 import { PendingBillPayments } from "@/components/tables/PendingBillPayments";
+import { OpenBillAlert } from "@/components/tables/OpenBillAlert";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
@@ -939,9 +940,13 @@ export default function Tables() {
 
   // Releasing a table is a single server transaction: it closes the open bill
   // session and frees the table, or fails with an open-bill error.
-  const handleRelease = useCallback((tableId: string) => {
+  const handleRelease = useCallback(async (tableId: string) => {
     setUpdatingTableId(tableId);
-    releaseTable.mutateAsync(tableId).catch(() => undefined).finally(() => setUpdatingTableId(null));
+    try {
+      await releaseTable.mutateAsync(tableId);
+    } finally {
+      setUpdatingTableId(null);
+    }
   }, [releaseTable]);
 
 
@@ -1137,6 +1142,7 @@ function ReleaseWrapper({
   table,
   activeOrders,
   onRelease,
+  onViewOrders,
   ...rest
 }: {
   table: Table;
@@ -1144,7 +1150,7 @@ function ReleaseWrapper({
   onToggleStatus: () => void;
   onGenerateQR: () => void;
   onDelete: () => void;
-  onRelease?: () => void;
+  onRelease?: () => Promise<void> | void;
   onNewOrder?: () => void;
   onViewOrders?: () => void;
   isUpdating?: boolean;
@@ -1153,11 +1159,18 @@ function ReleaseWrapper({
   const hasActiveOrders = activeOrders.length > 0;
   const totalRevenue = activeOrders.reduce((s, o) => s + o.total_price, 0);
 
-  const handleRelease = () => {
+  const handleRelease = async () => {
     if (hasActiveOrders) {
       setReleaseConfirmOpen(true);
-    } else {
-      onRelease?.();
+      return;
+    }
+    try {
+      // The server is the source of truth: a pending payment also blocks it.
+      await onRelease?.();
+    } catch (err) {
+      if (String((err as Error)?.message ?? "").includes("OPEN_BILL")) {
+        setReleaseConfirmOpen(true);
+      }
     }
   };
 
@@ -1167,34 +1180,19 @@ function ReleaseWrapper({
         table={table}
         activeOrders={activeOrders}
         onRelease={onRelease ? handleRelease : undefined}
+        onViewOrders={onViewOrders}
         {...rest}
       />
 
       {/* Open bill: releasing is blocked — no bypass button */}
-      <AlertDialog open={releaseConfirmOpen} onOpenChange={setReleaseConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive" />
-              Mesa {table.number} com conta aberta
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2">
-                <p>{OPEN_BILL_MESSAGE}</p>
-                <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
-                  {activeOrders.length} pedido{activeOrders.length > 1 ? "s" : ""} ativo{activeOrders.length > 1 ? "s" : ""} — Total: <strong>R$ {totalRevenue.toFixed(2)}</strong>
-                </div>
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Fechar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => setReleaseConfirmOpen(false)}>
-              Ver conta
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <OpenBillAlert
+        open={releaseConfirmOpen}
+        onOpenChange={setReleaseConfirmOpen}
+        tableNumber={table.number}
+        activeOrdersCount={activeOrders.length}
+        activeOrdersTotal={totalRevenue}
+        onViewBill={onViewOrders}
+      />
     </>
   );
 }
