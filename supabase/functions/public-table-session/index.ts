@@ -73,6 +73,7 @@ serve(async (req) => {
     }
 
     if (action === "get_bill") {
+      console.log("[PTS] get_bill v1e");
       // A conta é SEMPRE a da ocupação atual (sessão aberta da mesa).
       const { data: session } = await admin
         .from("table_sessions")
