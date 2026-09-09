@@ -233,8 +233,10 @@ describe("1C · partial payment receipt uses database values only", () => {
   }, TIMEOUT);
 
   it("rejects a partial receipt without a payment id", async () => {
+    const bill = await fn("public-table-session", { action: "get_bill", tableToken: FIXTURE.tableToken });
+    const orderId = bill.json.orders?.[0]?.id as string;
     const r = await fn("send-order-notification", {
-      orderId: "00000000-0000-0000-0000-000000000000",
+      orderId,
       status: "partial_payment",
       unitId: FIXTURE.unitId,
       tableToken: FIXTURE.tableToken,
@@ -242,9 +244,11 @@ describe("1C · partial payment receipt uses database values only", () => {
     expect(r.status).toBe(400);
   }, TIMEOUT);
 
-  it("rejects a payment id from another table", async () => {
+  it("rejects an unknown payment id", async () => {
+    const bill = await fn("public-table-session", { action: "get_bill", tableToken: FIXTURE.tableToken });
+    const orderId = bill.json.orders?.[0]?.id as string;
     const r = await fn("send-order-notification", {
-      orderId: "00000000-0000-0000-0000-000000000000",
+      orderId,
       status: "partial_payment",
       unitId: FIXTURE.unitId,
       tableToken: FIXTURE.tableToken,
@@ -252,6 +256,7 @@ describe("1C · partial payment receipt uses database values only", () => {
     });
     expect(r.status).toBe(404);
   }, TIMEOUT);
+
 });
 
 describe("1C · webhooks", () => {
