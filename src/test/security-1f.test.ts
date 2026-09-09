@@ -136,6 +136,10 @@ let sessionB = "";
 
 beforeAll(async () => {
   operatorToken = await signIn();
+  // Execuções repetidas não podem consumir permanentemente o limite de
+  // requisições: zera o contador apenas das mesas da unidade QA.
+  const limits = await rpc("qa_reset_rate_limits", {});
+  expect(limits.status).toBe(200);
   // Estado inicial determinístico da mesa QA (cancelamento administrativo
   // registrado em auditoria, restrito à unidade de testes).
   const reset = await rpc("force_close_table_session", {
