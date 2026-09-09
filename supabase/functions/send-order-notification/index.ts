@@ -156,11 +156,12 @@ function formatPixKey(key: string): string {
     case 'cnpj':
       // CPF e CNPJ: apenas números, SEM +55
       return key.replace(/\D/g, '');
-    case 'phone':
+    case 'phone': {
       // Telefone: adiciona +55 se necessário
       const cleanPhone = key.replace(/\D/g, '');
       if (cleanPhone.startsWith('55')) return `+${cleanPhone}`;
       return `+55${cleanPhone}`;
+    }
     case 'email':
       return key.toLowerCase();
     default:
@@ -677,7 +678,7 @@ serve(async (req) => {
           `Aguardando confirmação do estabelecimento.`;
         break;
 
-      case "confirmed":
+      case "confirmed": {
         // Generate Stripe payment link
         let stripeUrl: string | null = null;
         try {
@@ -759,6 +760,7 @@ serve(async (req) => {
             `Agradecemos a preferência! 💚`;
         }
         break;
+      }
 
       case "ready":
         if (order.channel === "table" && tableNumber) {

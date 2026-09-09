@@ -73,29 +73,43 @@ serve(async (req) => {
     }
 
     if (action === "get_bill") {
+      
+      // A conta é SEMPRE a da ocupação atual (sessão aberta da mesa).
+      const { data: session } = await admin
+        .from("table_sessions")
+        .select("id")
+        .eq("table_id", tableId)
+        .eq("status", "open")
+        .maybeSingle();
+
+      const unitId = table.unit_id;
+
+      if (!session) {
+        return json({ session_id: null, orders: [], payments: [] });
+      }
+
       const { data: orders, error: oErr } = await admin
         .from("orders")
         .select(
           `id, order_number, status, total_price, created_at, table_id, unit_id, customer_name,
            order_items ( id, product_name, quantity, unit_price, total_price )`,
         )
-        .eq("table_id", tableId)
+        .eq("session_id", session.id)
         .in("status", ["pending", "preparing", "ready", "delivered"])
         .order("created_at", { ascending: true });
       if (oErr) return json({ error: "Erro ao carregar conta" }, 500);
 
-      const unitId = table.unit_id;
-
       const { data: payments } = await admin
         .from("bill_payments")
         .select("id, amount, payment_method, split_type, split_details, created_at, customer_name, status")
-        .eq("table_id", tableId)
+        .eq("session_id", session.id)
         .neq("status", "cancelled")
         .neq("status", "rejected")
         .order("created_at", { ascending: true });
 
       // Sanitized DTOs — no phone numbers, no internal notes/admin identifiers
       return json({
+        session_id: session.id,
         orders: (orders ?? []).map((o: Record<string, unknown>) => ({
           id: o.id,
           order_number: o.order_number,

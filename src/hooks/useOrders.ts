@@ -133,6 +133,16 @@ export function useCreateOrder() {
         0
       );
 
+      // Table orders always belong to the table's CURRENT session (server-side).
+      let sessionId: string | null = null;
+      if (data.table_id) {
+        const { data: sid, error: sessionError } = await supabase.rpc("open_table_session", {
+          _table_id: data.table_id,
+        });
+        if (sessionError) throw sessionError;
+        sessionId = sid as string;
+      }
+
       // Create order
       const { data: order, error: orderError } = await supabase
         .from("orders")
@@ -143,6 +153,7 @@ export function useCreateOrder() {
           customer_phone: data.customer_phone,
           notes: data.notes,
           table_id: data.table_id,
+          session_id: sessionId,
           total_price: totalPrice,
           status: "pending",
         })
