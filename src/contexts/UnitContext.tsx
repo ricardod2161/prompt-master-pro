@@ -67,12 +67,14 @@ export function UnitProvider({ children }: { children: ReactNode }) {
     }
   }, [units, selectedUnit]);
 
-  // Clear units when user logs out
+  // Clear units and any private cache when user logs out
   useEffect(() => {
     if (!user) {
       setSelectedUnitState(null);
+      localStorage.removeItem("selectedUnitId");
+      queryClient.clear();
     }
-  }, [user]);
+  }, [user, queryClient]);
 
   const setSelectedUnit = (unit: Unit | null) => {
     setSelectedUnitState(unit);

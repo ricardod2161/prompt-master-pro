@@ -24,7 +24,7 @@ interface BillPayment {
   unit_id: string;
   amount: number;
   customer_name: string | null;
-  customer_phone: string;
+  customer_phone?: string;
   payment_method: string | null;
   split_type: string | null;
   split_details: Json | null;
