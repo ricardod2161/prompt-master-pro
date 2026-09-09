@@ -62,6 +62,19 @@ const order = (quantity: number) =>
     items: [{ product_id: FIXTURE.productId, quantity }],
   });
 
+// Zera o contador de limite de requisições apenas das mesas da unidade QA,
+// para que execuções repetidas não fiquem bloqueadas. Credencial server-side.
+beforeAll(async () => {
+  const token = process.env.QA_ACCESS_TOKEN;
+  if (!token) throw new Error("QA_ACCESS_TOKEN ausente no ambiente de teste.");
+  const r = await call("rest/v1/rpc/qa_reset_rate_limits", {
+    method: "POST",
+    body: JSON.stringify({}),
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(r.status).toBe(200);
+}, TEST_TIMEOUT);
+
 describe("1E · a conta pública é sempre a da ocupação atual", () => {
   it("a conta pública não expõe o identificador interno da ocupação", async () => {
     const r = await bill();
