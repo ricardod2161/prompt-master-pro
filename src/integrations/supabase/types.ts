@@ -2330,6 +2330,7 @@ export type Database = {
       is_valid_order_access: { Args: { order_id: string }; Returns: boolean }
       open_table_session: { Args: { _table_id: string }; Returns: string }
       qa_cleanup_run: { Args: { _run_id: string }; Returns: Json }
+      qa_reset_rate_limits: { Args: never; Returns: number }
       release_table: { Args: { _table_id: string }; Returns: Json }
       reset_order_counter: { Args: { _unit_id: string }; Returns: undefined }
       reset_unit_data: { Args: { _unit_id: string }; Returns: undefined }

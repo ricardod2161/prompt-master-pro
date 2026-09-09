@@ -86,7 +86,7 @@ export function useCreateTable() {
       }
     },
     onError: (error, variables) => {
-      if (!(variables as any).silent) {
+      if (!variables?.silent) {
         toast({
           title: "Erro ao criar mesa",
           description: error.message,

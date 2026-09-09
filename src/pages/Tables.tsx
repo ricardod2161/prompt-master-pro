@@ -149,7 +149,7 @@ function TableCard({
   const config = statusConfig[status];
   
   // Use occupied_at for accurate time tracking, fall back to updated_at
-  const occupiedSince = (table as any).occupied_at || (status !== "free" ? table.updated_at : null);
+  const occupiedSince = table.occupied_at || (status !== "free" ? table.updated_at : null);
   const occupiedTime = occupiedSince && status !== "free" 
     ? formatDistanceToNow(new Date(occupiedSince), { locale: ptBR, addSuffix: false })
     : null;
@@ -839,7 +839,7 @@ export default function Tables() {
     const occupiedTables = tables.filter(t => t.status !== "free");
     if (occupiedTables.length === 0) return "—";
     const totalMs = occupiedTables.reduce((sum, t) => {
-      const since = (t as any).occupied_at || t.updated_at;
+      const since = t.occupied_at || t.updated_at;
       return sum + (Date.now() - new Date(since).getTime());
     }, 0);
     const avgMs = totalMs / occupiedTables.length;
@@ -871,8 +871,8 @@ export default function Tables() {
           return (order[a.status || "free"] ?? 2) - (order[b.status || "free"] ?? 2);
         }
         case "time": {
-          const aTime = a.status !== "free" ? new Date((a as any).occupied_at || a.updated_at).getTime() : Infinity;
-          const bTime = b.status !== "free" ? new Date((b as any).occupied_at || b.updated_at).getTime() : Infinity;
+          const aTime = a.status !== "free" ? new Date(a.occupied_at || a.updated_at).getTime() : Infinity;
+          const bTime = b.status !== "free" ? new Date(b.occupied_at || b.updated_at).getTime() : Infinity;
           return aTime - bTime;
         }
         case "revenue": {

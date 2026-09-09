@@ -62,6 +62,19 @@ const rest = (path: string, init: RequestInit = {}) => call(`rest/v1/${path}`, i
 
 const uuid = () => crypto.randomUUID();
 
+// Execuções repetidas não podem consumir permanentemente o limite de
+// requisições da mesa QA. Credencial server-side, nunca versionada.
+beforeAll(async () => {
+  const token = process.env.QA_ACCESS_TOKEN;
+  if (!token) throw new Error("QA_ACCESS_TOKEN ausente no ambiente de teste.");
+  const r = await call("rest/v1/rpc/qa_reset_rate_limits", {
+    method: "POST",
+    body: JSON.stringify({}),
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(r.status).toBe(200);
+}, TEST_TIMEOUT);
+
 const payment = (amount: number, key = uuid()) =>
   fn("create-bill-payment", {
     tableToken: FIXTURE.tableToken,
