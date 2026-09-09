@@ -42,7 +42,7 @@ interface TableBillSheetProps {
   ordersCount: number;
   itemsCount: number;
   tableNumber: number;
-  tableId: string;
+  tableToken: string;
   unitId: string | undefined;
   onCloseBill: (phone: string) => Promise<unknown>;
   closingBill: boolean;
@@ -225,7 +225,7 @@ export const TableBillSheet = memo(function TableBillSheet({
   ordersCount,
   itemsCount,
   tableNumber,
-  tableId,
+  tableToken,
   unitId,
   onCloseBill,
   closingBill,
@@ -437,7 +437,7 @@ export const TableBillSheet = memo(function TableBillSheet({
           onOpenChange={setShowSplitBill}
           orders={orders}
           billTotal={billTotal}
-          tableId={tableId}
+          tableToken={tableToken}
           unitId={unitId}
           tableNumber={tableNumber}
           onBillFullyPaid={() => {

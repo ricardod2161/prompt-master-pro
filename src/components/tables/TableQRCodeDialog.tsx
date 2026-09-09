@@ -9,6 +9,7 @@ import {
   Printer,
   Smartphone,
   Utensils,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,8 @@ interface TableQRCodeDialogProps {
   tableNumber: number | null;
   qrCode: string | null;
   restaurantName?: string;
+  onRotateToken?: () => void | Promise<void>;
+  rotating?: boolean;
 }
 
 export function TableQRCodeDialog({
@@ -36,6 +39,8 @@ export function TableQRCodeDialog({
   tableNumber,
   qrCode,
   restaurantName = "Restaurante",
+  onRotateToken,
+  rotating = false,
 }: TableQRCodeDialogProps) {
   const [copied, setCopied] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -326,6 +331,18 @@ export function TableQRCodeDialog({
             <Printer className="h-4 w-4" />
             Imprimir Ticket para Mesa
           </Button>
+
+          {onRotateToken && (
+            <Button
+              variant="outline"
+              disabled={rotating}
+              onClick={() => onRotateToken()}
+              className="w-full h-11 gap-2"
+            >
+              <RefreshCw className={cn("h-4 w-4", rotating && "animate-spin")} />
+              Renovar QR Code (invalida o anterior)
+            </Button>
+          )}
 
           {/* Help Text */}
           <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/50 border border-border/50">

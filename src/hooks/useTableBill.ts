@@ -7,23 +7,23 @@ type OrderWithItems = Tables<"orders"> & {
   order_items: Tables<"order_items">[];
 };
 
-export function useTableBill(tableId: string, unitId: string | undefined) {
+export function useTableBill(tableToken: string, unitId: string | undefined) {
   const queryClient = useQueryClient();
   const [closingBill, setClosingBill] = useState(false);
   const [billClosed, setBillClosed] = useState(false);
 
   // Fetch active orders via public edge function (works for both staff & QR flows)
   const ordersQuery = useQuery({
-    queryKey: ["table-bill", tableId],
+    queryKey: ["table-bill", tableToken],
     queryFn: async () => {
-      if (!tableId) return [];
+      if (!tableToken) return [];
       const { data, error } = await supabase.functions.invoke("public-table-session", {
-        body: { action: "get_bill", tableId },
+        body: { action: "get_bill", tableToken },
       });
       if (error) throw error;
       return (data?.orders ?? []) as OrderWithItems[];
     },
-    enabled: !!tableId,
+    enabled: !!tableToken,
     staleTime: 30 * 1000,
     refetchInterval: 30 * 1000,
   });
@@ -46,7 +46,7 @@ export function useTableBill(tableId: string, unitId: string | undefined) {
   // Close bill mutation
   const closeBillMutation = useMutation({
     mutationFn: async (customerPhone: string) => {
-      if (!tableId || !unitId || ordersCount === 0) {
+      if (!tableToken || !unitId || ordersCount === 0) {
         throw new Error("Dados inválidos para fechar conta");
       }
 
@@ -62,6 +62,7 @@ export function useTableBill(tableId: string, unitId: string | undefined) {
           orderId: orders[0].id, // Use first order as reference
           status: "bill_close",
           unitId: unitId,
+          tableToken,
           billData: {
             orders: orders.map(order => ({
               orderNumber: order.order_number,
@@ -83,39 +84,18 @@ export function useTableBill(tableId: string, unitId: string | undefined) {
 
       if (error) {
         console.error("Error sending bill notification:", error);
-        // Don't throw - we still want to close the bill
       }
 
-      // 1. Mark all orders as delivered (finalizes the session)
-      const orderIds = orders.map(o => o.id);
-      if (orderIds.length > 0) {
-        const { error: ordersError } = await supabase
-          .from("orders")
-          .update({ status: "completed" as any })
-          .in("id", orderIds);
-
-        if (ordersError) {
-          console.error("Error updating orders status:", ordersError);
-          // Continue anyway - the main goal is to free the table
-        }
-      }
-
-      // 2. Update table status to free
-      const { error: tableError } = await supabase
-        .from("tables")
-        .update({ status: "free" })
-        .eq("id", tableId);
-
-      if (tableError) {
-        console.error("Error updating table status:", tableError);
-      }
+      // Orders are only completed and the table only freed by the server, after
+      // an operator (or a verified Stripe webhook) confirms the payments.
+      const orderIds = orders.map((o) => o.id);
 
       return { success: true, ordersCompleted: orderIds.length };
     },
     onSuccess: () => {
       setBillClosed(true);
       // Invalidate queries
-      queryClient.invalidateQueries({ queryKey: ["table-bill", tableId] });
+      queryClient.invalidateQueries({ queryKey: ["table-bill", tableToken] });
     },
     onSettled: () => {
       setClosingBill(false);

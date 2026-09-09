@@ -39,7 +39,7 @@ interface SplitBillSheetProps {
   onOpenChange: (open: boolean) => void;
   orders: OrderWithItems[];
   billTotal: number;
-  tableId: string;
+  tableToken: string;
   unitId: string | undefined;
   tableNumber: number;
   onBillFullyPaid: () => void;
@@ -180,7 +180,7 @@ export const SplitBillSheet = memo(function SplitBillSheet({
   onOpenChange,
   orders,
   billTotal,
-  tableId,
+  tableToken,
   unitId,
   tableNumber,
   onBillFullyPaid,
@@ -208,7 +208,7 @@ export const SplitBillSheet = memo(function SplitBillSheet({
     payingPartial,
     paymentSuccess,
     resetSplitState,
-  } = useSplitBill(tableId, unitId, orders, billTotal);
+  } = useSplitBill(tableToken, unitId, orders, billTotal);
 
   // Auto-close and cleanup after full payment
   const handleAutoClose = useCallback(() => {

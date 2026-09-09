@@ -16,6 +16,7 @@ interface PartialPayment {
   paymentMethod: string;
   splitType: SplitMethod;
   splitDetails: Record<string, unknown>;
+  idempotencyKey: string;
 }
 
 interface BillPayment {
@@ -34,7 +35,7 @@ interface BillPayment {
 
 
 export function useSplitBill(
-  tableId: string,
+  tableToken: string,
   unitId: string | undefined,
   orders: OrderWithItems[],
   billTotal: number
@@ -49,11 +50,11 @@ export function useSplitBill(
 
   // Fetch existing payments via public edge function
   const paymentsQuery = useQuery<BillPayment[]>({
-    queryKey: ["bill-payments", tableId],
+    queryKey: ["bill-payments", tableToken],
     queryFn: async () => {
-      if (!tableId) return [];
+      if (!tableToken) return [];
       const { data, error } = await supabase.functions.invoke("public-table-session", {
-        body: { action: "get_bill", tableId },
+        body: { action: "get_bill", tableToken },
       });
       if (error) {
         console.error("Failed to fetch payments:", error);
@@ -61,7 +62,7 @@ export function useSplitBill(
       }
       return (data?.payments ?? []) as BillPayment[];
     },
-    enabled: !!tableId,
+    enabled: !!tableToken,
     staleTime: 10 * 1000,
   });
 
@@ -118,7 +119,7 @@ export function useSplitBill(
   // Register partial payment mutation
   const payPartialMutation = useMutation({
     mutationFn: async (payment: PartialPayment) => {
-      if (!tableId || !unitId) {
+      if (!tableToken || !unitId) {
         throw new Error("Dados inválidos para registrar pagamento");
       }
 
@@ -137,7 +138,8 @@ export function useSplitBill(
         "create-bill-payment",
         {
           body: {
-            table_id: tableId,
+            tableToken,
+            idempotency_key: payment.idempotencyKey,
             amount: payment.amount,
             customer_name: payment.customerName,
             customer_phone: payment.customerPhone,
@@ -154,9 +156,9 @@ export function useSplitBill(
 
       const paymentData = insertedResponse.payment as BillPayment;
 
-      // 2. Send WhatsApp notification with partial payment receipt
-      const newTotalPaid = totalPaid + payment.amount;
-      const newRemainingBalance = billTotal - newTotalPaid;
+      // 2. Send WhatsApp notification (server recalculates every value)
+      const newTotalPaid = totalPaid;
+      const newRemainingBalance = Math.max(0, billTotal - totalPaid - totalPending - payment.amount);
 
       const referenceOrder = orders[0];
       if (referenceOrder) {
@@ -166,6 +168,7 @@ export function useSplitBill(
               orderId: referenceOrder.id,
               status: "partial_payment",
               unitId: unitId,
+              tableToken,
               billData: {
                 totalAmount: billTotal,
                 paidAmount: payment.amount,
@@ -196,8 +199,8 @@ export function useSplitBill(
     onSuccess: () => {
       setPaymentSuccess(true);
       // Invalidate queries to refresh data
-      queryClient.invalidateQueries({ queryKey: ["bill-payments", tableId] });
-      queryClient.invalidateQueries({ queryKey: ["table-bill", tableId] });
+      queryClient.invalidateQueries({ queryKey: ["bill-payments", tableToken] });
+      queryClient.invalidateQueries({ queryKey: ["table-bill", tableToken] });
     },
     onSettled: () => {
       setPayingPartial(false);
@@ -216,6 +219,10 @@ export function useSplitBill(
       }
 
       return payPartialMutation.mutateAsync({
+        idempotencyKey:
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random()}`,
         amount: amountToPay,
         customerName: customerName || "Cliente",
         customerPhone: cleanPhone,

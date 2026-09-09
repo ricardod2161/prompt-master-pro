@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, X, Loader2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/contexts/AuthContext";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +25,7 @@ const methodLabel: Record<string, string> = {
 };
 
 export function PendingBillPayments({ unitId }: { unitId: string | undefined }) {
-  const { user } = useAuth();
+
   const queryClient = useQueryClient();
 
   const { data: payments = [], isLoading } = useQuery({
@@ -46,16 +46,15 @@ export function PendingBillPayments({ unitId }: { unitId: string | undefined }) 
 
   const decide = useMutation({
     mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
-      const { error } = await supabase
-        .from("bill_payments")
-        .update({
-          status: approve ? "confirmed" : "rejected",
-          confirmed_by: user?.id ?? null,
-          confirmed_at: new Date().toISOString(),
-        })
-        .eq("id", id);
+      // Transactional server-side decision: identity, unit access, pending state,
+      // row locking, audit log and table release all happen in the database.
+      const { error } = await supabase.rpc("decide_bill_payment", {
+        _payment_id: id,
+        _approve: approve,
+      });
       if (error) throw error;
     },
+
     onSuccess: async (_d, vars) => {
       toast({
         title: vars.approve ? "Pagamento confirmado" : "Pagamento rejeitado",

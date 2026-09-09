@@ -1,3 +1,4 @@
+import { clearPrivateCaches } from "@/lib/clear-private-caches";
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback, useRef } from "react";
 import { User, Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -180,22 +181,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSubscription(defaultSubscription);
 
     // Clear every private cache: react-query, unit selection and service worker caches.
-    queryClient.clear();
-    try {
-      localStorage.removeItem("selectedUnitId");
-      sessionStorage.clear();
-    } catch {
-      /* storage may be unavailable */
-    }
-    if (typeof caches !== "undefined") {
-      try {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      } catch {
-        /* ignore */
-      }
-    }
+    await clearPrivateCaches(queryClient);
   };
+
 
 
   const resetPassword = async (email: string) => {

@@ -5,7 +5,6 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Simple in-memory rate limiter (per isolate): 60 requests / minute / IP.
 const HITS = new Map<string, number[]>();
@@ -37,9 +36,11 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => null);
     const action = body?.action;
-    const tableId = body?.tableId;
-    if (!tableId || typeof tableId !== "string" || !UUID_RE.test(tableId)) {
-      return json({ error: "tableId inválido" }, 400);
+    const tableToken = body?.tableToken;
+
+    // The internal UUID is never accepted anymore: only the revocable public token.
+    if (!tableToken || typeof tableToken !== "string" || tableToken.length < 16 || tableToken.length > 128) {
+      return json({ error: "Token de mesa inválido" }, 401);
     }
 
     const admin = createClient(
@@ -47,19 +48,31 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
+    const { data: table, error: tErr } = await admin
+      .from("tables")
+      .select("id, number, status, unit_id, unit:units(id, name, address, phone)")
+      .eq("public_token", tableToken)
+      .maybeSingle();
+
+    if (tErr) return json({ error: "Erro ao carregar mesa" }, 500);
+    if (!table) return json({ error: "Token de mesa inválido" }, 401);
+
+    const tableId = table.id as string;
+
     if (action === "get_table") {
-      const { data, error } = await admin
-        .from("tables")
-        .select("id, number, status, unit_id, unit:units(id, name, address, phone)")
-        .eq("id", tableId)
-        .maybeSingle();
-      if (error) return json({ error: "Erro ao carregar mesa" }, 500);
-      if (!data) return json({ table: null }, 404);
-      return json({ table: data });
+      // public_token is intentionally never echoed back
+      return json({
+        table: {
+          id: table.id,
+          number: table.number,
+          status: table.status,
+          unit_id: table.unit_id,
+          unit: table.unit,
+        },
+      });
     }
 
     if (action === "get_bill") {
-      // Only active orders of this table
       const { data: orders, error: oErr } = await admin
         .from("orders")
         .select(
@@ -71,7 +84,7 @@ serve(async (req) => {
         .order("created_at", { ascending: true });
       if (oErr) return json({ error: "Erro ao carregar conta" }, 500);
 
-      const unitId = orders?.[0]?.unit_id ?? null;
+      const unitId = table.unit_id;
 
       const { data: payments } = await admin
         .from("bill_payments")
@@ -83,7 +96,7 @@ serve(async (req) => {
 
       // Sanitized DTOs — no phone numbers, no internal notes/admin identifiers
       return json({
-        orders: (orders ?? []).map((o: any) => ({
+        orders: (orders ?? []).map((o: Record<string, unknown>) => ({
           id: o.id,
           order_number: o.order_number,
           status: o.status,
@@ -91,8 +104,8 @@ serve(async (req) => {
           created_at: o.created_at,
           table_id: o.table_id,
           unit_id: o.unit_id,
-          customer_name: maskName(o.customer_name),
-          order_items: (o.order_items ?? []).map((i: any) => ({
+          customer_name: maskName(o.customer_name as string | null),
+          order_items: ((o.order_items ?? []) as Array<Record<string, unknown>>).map((i) => ({
             id: i.id,
             product_name: i.product_name,
             quantity: i.quantity,
@@ -100,7 +113,7 @@ serve(async (req) => {
             total_price: i.total_price,
           })),
         })),
-        payments: (payments ?? []).map((p: any) => ({
+        payments: (payments ?? []).map((p: Record<string, unknown>) => ({
           id: p.id,
           amount: p.amount,
           payment_method: p.payment_method,
@@ -108,12 +121,35 @@ serve(async (req) => {
           split_details: p.split_details,
           status: p.status,
           created_at: p.created_at,
-          customer_name: maskName(p.customer_name),
+          customer_name: maskName(p.customer_name as string | null),
           table_id: tableId,
           unit_id: unitId,
         })),
       });
+    }
 
+    if (action === "get_menu") {
+      const [{ data: products }, { data: categories }, { data: settings }] = await Promise.all([
+        admin
+          .from("products")
+          .select("id, name, description, price, image_url, category_id, is_variable_price, preparation_time, product_variations(id, name, price, available, sort_order)")
+          .eq("unit_id", table.unit_id)
+          .eq("available", true)
+          .order("name"),
+        admin
+          .from("categories")
+          .select("id, name, description, sort_order")
+          .eq("unit_id", table.unit_id)
+          .eq("active", true)
+          .order("sort_order"),
+        admin
+          .from("unit_settings")
+          .select("pix_key, pix_merchant_name, pix_merchant_city")
+          .eq("unit_id", table.unit_id)
+          .maybeSingle(),
+      ]);
+
+      return json({ products: products ?? [], categories: categories ?? [], settings: settings ?? null });
     }
 
     return json({ error: "action inválida" }, 400);

@@ -396,6 +396,7 @@ export type Database = {
           customer_name: string | null
           customer_phone: string
           id: string
+          idempotency_key: string | null
           payment_method: string | null
           split_details: Json | null
           split_type: string | null
@@ -411,6 +412,7 @@ export type Database = {
           customer_name?: string | null
           customer_phone: string
           id?: string
+          idempotency_key?: string | null
           payment_method?: string | null
           split_details?: Json | null
           split_type?: string | null
@@ -426,6 +428,7 @@ export type Database = {
           customer_name?: string | null
           customer_phone?: string
           id?: string
+          idempotency_key?: string | null
           payment_method?: string | null
           split_details?: Json | null
           split_type?: string | null
@@ -1454,6 +1457,27 @@ export type Database = {
           },
         ]
       }
+      public_request_log: {
+        Row: {
+          bucket: string
+          created_at: string
+          id: string
+          key: string
+        }
+        Insert: {
+          bucket: string
+          created_at?: string
+          id?: string
+          key: string
+        }
+        Update: {
+          bucket?: string
+          created_at?: string
+          id?: string
+          key?: string
+        }
+        Relationships: []
+      }
       stripe_webhook_events: {
         Row: {
           amount_total: number | null
@@ -1466,6 +1490,7 @@ export type Database = {
           payload: Json
           processed_at: string
           session_id: string | null
+          status: string
           unit_id: string | null
         }
         Insert: {
@@ -1479,6 +1504,7 @@ export type Database = {
           payload?: Json
           processed_at?: string
           session_id?: string | null
+          status?: string
           unit_id?: string | null
         }
         Update: {
@@ -1492,6 +1518,7 @@ export type Database = {
           payload?: Json
           processed_at?: string
           session_id?: string | null
+          status?: string
           unit_id?: string | null
         }
         Relationships: []
@@ -1983,12 +2010,7 @@ export type Database = {
         Returns: undefined
       }
       ai_credit_adjust: {
-        Args: {
-          _actor?: string
-          _amount: number
-          _reason?: string
-          _system_slug: string
-        }
+        Args: { _amount: number; _reason?: string; _system_slug: string }
         Returns: Json
       }
       ai_debit_credits: {
@@ -2008,19 +2030,13 @@ export type Database = {
       }
       ai_system_set_status: {
         Args: {
-          _actor?: string
           _status: Database["public"]["Enums"]["ai_system_status"]
           _system_slug: string
         }
         Returns: undefined
       }
       ai_system_update_limits: {
-        Args: {
-          _actor?: string
-          _daily?: number
-          _monthly?: number
-          _system_slug: string
-        }
+        Args: { _daily?: number; _monthly?: number; _system_slug: string }
         Returns: undefined
       }
       consume_marketing_credit: {
@@ -2039,6 +2055,19 @@ export type Database = {
         }
         Returns: string
       }
+      create_bill_payment_secure: {
+        Args: {
+          _amount: number
+          _customer_name: string
+          _customer_phone: string
+          _idempotency_key: string
+          _payment_method: string
+          _split_details: Json
+          _split_type: string
+          _table_token: string
+        }
+        Returns: Json
+      }
       create_notification: {
         Args: {
           _action_url?: string
@@ -2052,6 +2081,17 @@ export type Database = {
         }
         Returns: string
       }
+      create_public_table_order: {
+        Args: {
+          _change_for?: number
+          _customer_name?: string
+          _customer_phone?: string
+          _items: Json
+          _payment_method?: string
+          _table_token: string
+        }
+        Returns: Json
+      }
       create_unit_with_owner: {
         Args: {
           _address?: string
@@ -2060,6 +2100,10 @@ export type Database = {
           _phone?: string
         }
         Returns: string
+      }
+      decide_bill_payment: {
+        Args: { _approve: boolean; _payment_id: string }
+        Returns: Json
       }
       delete_order_cascade: { Args: { _order_id: string }; Returns: undefined }
       expire_pending_pix_transactions: { Args: never; Returns: number }
@@ -2082,6 +2126,15 @@ export type Database = {
       }
       has_unit_access: {
         Args: { _unit_id: string; _user_id: string }
+        Returns: boolean
+      }
+      hit_rate_limit: {
+        Args: {
+          _bucket: string
+          _key: string
+          _limit: number
+          _window_seconds: number
+        }
         Returns: boolean
       }
       is_developer: { Args: { _user_id: string }; Returns: boolean }

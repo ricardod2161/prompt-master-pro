@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Slider } from "@/components/ui/slider";
-import { useTables, useCreateTable, useDeleteTable, useUpdateTableStatus, useGenerateQRCode, type Table, type TableStatus } from "@/hooks/useTables";
+import { useTables, useCreateTable, useDeleteTable, useUpdateTableStatus, useGenerateQRCode, useRotateTableToken, type Table, type TableStatus } from "@/hooks/useTables";
 import { useOrders } from "@/hooks/useOrders";
 import { useTableBill } from "@/hooks/useTableBill";
 import { useUnit } from "@/contexts/UnitContext";
@@ -683,7 +683,7 @@ function BillSheetWrapper({
   unitId: string | undefined;
   pixConfig?: { pix_key?: string | null; pix_merchant_name?: string | null; pix_merchant_city?: string | null } | null;
 }) {
-  const { orders, billTotal, ordersCount, itemsCount, closeBill, closingBill, billClosed, resetBillState } = useTableBill(table.id, unitId);
+  const { orders, billTotal, ordersCount, itemsCount, closeBill, closingBill, billClosed, resetBillState } = useTableBill(table.public_token, unitId);
 
   // Normalize pixConfig to match TableBillSheet's required type
   const normalizedPixConfig = pixConfig?.pix_key
@@ -706,7 +706,7 @@ function BillSheetWrapper({
       ordersCount={ordersCount}
       itemsCount={itemsCount}
       tableNumber={table.number}
-      tableId={table.id}
+      tableToken={table.public_token}
       unitId={unitId}
       onCloseBill={closeBill}
       closingBill={closingBill}
@@ -779,6 +779,7 @@ export default function Tables() {
   const deleteTable = useDeleteTable();
   const updateTableStatus = useUpdateTableStatus();
   const generateQRCode = useGenerateQRCode();
+  const rotateToken = useRotateTableToken();
 
   // Fetch pixConfig from unit_settings
   const { data: unitSettings } = useQuery({
@@ -798,7 +799,7 @@ export default function Tables() {
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
-  const [selectedTableQR, setSelectedTableQR] = useState<{ number: number; qr_code: string } | null>(null);
+  const [selectedTableQR, setSelectedTableQR] = useState<{ id: string; number: number; qr_code: string } | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [updatingTableId, setUpdatingTableId] = useState<string | null>(null);
@@ -901,10 +902,19 @@ export default function Tables() {
     toast({ title: `${promises.length} mesas criadas com sucesso!` });
   };
 
-  const handleGenerateQR = async (tableId: string, tableNumber: number) => {
-    const qrCode = await generateQRCode.mutateAsync(tableId);
-    setSelectedTableQR({ number: tableNumber, qr_code: qrCode });
+  const handleGenerateQR = async (table: Table) => {
+    const qrCode = await generateQRCode.mutateAsync({
+      tableId: table.id,
+      publicToken: table.public_token,
+    });
+    setSelectedTableQR({ id: table.id, number: table.number, qr_code: qrCode });
     setQrDialogOpen(true);
+  };
+
+  const handleRotateToken = async () => {
+    if (!selectedTableQR) return;
+    const qrCode = await rotateToken.mutateAsync(selectedTableQR.id);
+    setSelectedTableQR({ ...selectedTableQR, qr_code: qrCode });
   };
 
   const handleToggleStatus = async (tableId: string, currentStatus: TableStatus) => {
@@ -1080,7 +1090,7 @@ export default function Tables() {
                   table={table}
                   activeOrders={activeOrders}
                   onToggleStatus={() => handleToggleStatus(table.id, table.status || "free")}
-                  onGenerateQR={() => handleGenerateQR(table.id, table.number)}
+                  onGenerateQR={() => handleGenerateQR(table)}
                   onDelete={() => deleteTable.mutate(table.id)}
                   onRelease={table.status !== "free" ? () => handleRelease(table.id, activeOrders.length) : undefined}
                   onNewOrder={() => navigate(`/pos?tableId=${table.id}`)}
@@ -1107,6 +1117,8 @@ export default function Tables() {
         onOpenChange={setQrDialogOpen}
         tableNumber={selectedTableQR?.number || null}
         qrCode={selectedTableQR?.qr_code || null}
+        onRotateToken={handleRotateToken}
+        rotating={rotateToken.isPending}
         restaurantName={selectedUnit?.name || "Restaurante"}
       />
 

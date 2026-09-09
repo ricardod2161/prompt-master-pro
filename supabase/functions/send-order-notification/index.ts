@@ -222,7 +222,10 @@ serve(async (req) => {
   }
 
   try {
-    const { orderId, status, unitId, billData }: NotificationRequest = await req.json();
+    const rawBody = await req.json();
+    const { orderId, status, unitId } = rawBody as NotificationRequest;
+    const tableToken: string | undefined = rawBody?.tableToken;
+    let billData: BillData | PartialPaymentData | undefined = rawBody?.billData;
 
     // Validate required fields
     if (!orderId || !status || !unitId) {
@@ -246,14 +249,13 @@ serve(async (req) => {
 
     // Authentication & Authorization
     const authHeader = req.headers.get("Authorization");
-    const isSupabaseKey =
-      authHeader?.replace("Bearer ", "") === supabaseAnon ||
-      authHeader?.replace("Bearer ", "") === supabaseKey;
+    const bearer = authHeader?.startsWith("Bearer ") ? authHeader.replace("Bearer ", "") : null;
+    const isSupabaseKey = bearer === supabaseAnon || bearer === supabaseKey;
+    let isStaff = false;
 
-    if (authHeader?.startsWith("Bearer ") && !isSupabaseKey) {
+    if (bearer && !isSupabaseKey) {
       // Authenticated caller (staff) — identity MUST be valid, otherwise abort
-      const token = authHeader.replace("Bearer ", "");
-      const { data: userData, error: userError } = await supabase.auth.getUser(token);
+      const { data: userData, error: userError } = await supabase.auth.getUser(bearer);
 
       if (userError || !userData?.user?.id) {
         return new Response(
@@ -272,9 +274,159 @@ serve(async (req) => {
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
+      isStaff = true;
     }
-    // Anonymous callers (customers at a table) are allowed only for the
-    // order/unit pair validated below.
+
+    // ---- Public (unauthenticated) callers: capability token required ----
+    if (!isStaff) {
+      const publicStatuses = new Set(["confirmed", "bill_close", "partial_payment"]);
+      if (!publicStatuses.has(status)) {
+        return new Response(JSON.stringify({ success: false, error: "Status não permitido" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (!tableToken || typeof tableToken !== "string" || tableToken.length < 16) {
+        return new Response(JSON.stringify({ success: false, error: "Token de mesa obrigatório" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: capTable } = await supabase
+        .from("tables")
+        .select("id, unit_id")
+        .eq("public_token", tableToken)
+        .maybeSingle();
+
+      if (!capTable || capTable.unit_id !== unitId) {
+        return new Response(JSON.stringify({ success: false, error: "Token de mesa inválido" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: capOrder } = await supabase
+        .from("orders")
+        .select("id, table_id, unit_id")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (!capOrder || capOrder.table_id !== capTable.id || capOrder.unit_id !== unitId) {
+        return new Response(JSON.stringify({ success: false, error: "Pedido não pertence à mesa" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Rate limit per table (persistent, database backed)
+      const { data: allowed } = await supabase.rpc("hit_rate_limit", {
+        _bucket: "notify",
+        _key: capTable.id,
+        _limit: 15,
+        _window_seconds: 600,
+      });
+      if (allowed === false) {
+        return new Response(JSON.stringify({ success: false, error: "Muitas solicitações" }), {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Server-side recomputation: never trust client billData
+      const requestedPhone = String(
+        (billData as { customerPhone?: string } | undefined)?.customerPhone ?? "",
+      ).replace(/\D/g, "");
+
+      const { data: tableOrders } = await supabase
+        .from("orders")
+        .select(
+          "id, order_number, created_at, total_price, customer_name, customer_phone, status, order_items(product_name, quantity, unit_price, total_price)",
+        )
+        .eq("table_id", capTable.id)
+        .in("status", ["pending", "preparing", "ready", "delivered"])
+        .order("created_at", { ascending: true });
+
+      const openOrders = tableOrders ?? [];
+
+      // The recipient must already be known to this table (no arbitrary numbers)
+      const knownPhones = new Set(
+        openOrders
+          .map((o: { customer_phone: string | null }) => (o.customer_phone ?? "").replace(/\D/g, ""))
+          .filter(Boolean),
+      );
+      const { data: tablePayments } = await supabase
+        .from("bill_payments")
+        .select("amount, status, customer_phone, customer_name")
+        .eq("table_id", capTable.id);
+      for (const p of tablePayments ?? []) {
+        const ph = (p.customer_phone ?? "").replace(/\D/g, "");
+        if (ph) knownPhones.add(ph);
+      }
+
+      if (!requestedPhone || !knownPhones.has(requestedPhone)) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Telefone não autorizado para esta mesa" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+
+      const serverTotal = openOrders.reduce(
+        (s: number, o: { total_price: number }) => s + Number(o.total_price),
+        0,
+      );
+      const serverName =
+        openOrders.find((o: { customer_name: string | null }) => o.customer_name)?.customer_name ||
+        "Cliente";
+
+      if (status === "bill_close") {
+        billData = {
+          orders: openOrders.map((o: {
+            order_number: number;
+            created_at: string;
+            total_price: number;
+            order_items: Array<{ product_name: string; quantity: number; unit_price: number; total_price: number }>;
+          }) => ({
+            orderNumber: o.order_number,
+            createdAt: o.created_at,
+            total: Number(o.total_price),
+            items: (o.order_items ?? []).map((i) => ({
+              name: i.product_name,
+              quantity: i.quantity,
+              unitPrice: Number(i.unit_price),
+              totalPrice: Number(i.total_price),
+            })),
+          })),
+          totalAmount: serverTotal,
+          customerName: serverName,
+          customerPhone: requestedPhone,
+        };
+      } else if (status === "partial_payment") {
+        const confirmedPaid = (tablePayments ?? [])
+          .filter((p: { status: string | null }) => (p.status ?? "confirmed") === "confirmed")
+          .reduce((s: number, p: { amount: number }) => s + Number(p.amount), 0);
+        const pendingPaid = (tablePayments ?? [])
+          .filter((p: { status: string | null }) => p.status === "pending")
+          .reduce((s: number, p: { amount: number }) => s + Number(p.amount), 0);
+        const lastAmount = Number(
+          (billData as PartialPaymentData | undefined)?.paidAmount ?? 0,
+        );
+
+        billData = {
+          totalAmount: serverTotal,
+          paidAmount: lastAmount,
+          totalPaid: confirmedPaid,
+          remainingBalance: Math.max(0, serverTotal - confirmedPaid - pendingPaid),
+          customerName: serverName,
+          customerPhone: requestedPhone,
+          splitType: "custom",
+          paymentsCount: (tablePayments ?? []).length,
+        };
+      } else {
+        billData = undefined;
+      }
+    }
+
 
 
     // Get WhatsApp settings for the unit

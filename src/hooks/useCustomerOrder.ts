@@ -9,6 +9,7 @@ export type CartItem = {
   notes?: string;
   variationName?: string;
   variationPrice?: number;
+  variationId?: string;
 };
 
 export type CustomerInfo = {
@@ -18,10 +19,7 @@ export type CustomerInfo = {
 
 export type PaymentMethod = "cash" | "pix" | "credit" | null;
 
-// UUID validation regex - defined once
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function useCustomerOrder(tableId: string) {
+export function useCustomerOrder(tableToken: string) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerInfo, setCustomerInfo] = useState<CustomerInfo>({ name: "", phone: "" });
   const [orderSuccess, setOrderSuccess] = useState(false);
@@ -31,22 +29,25 @@ export function useCustomerOrder(tableId: string) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(null);
   const [changeFor, setChangeFor] = useState<string>("");
 
-  // Validate tableId format upfront
-  const isValidTableId = useMemo(() => UUID_REGEX.test(tableId), [tableId]);
+  // Only the revocable public token is accepted (never the internal UUID)
+  const isValidToken = useMemo(
+    () => typeof tableToken === "string" && tableToken.length >= 16 && /^[a-f0-9]+$/i.test(tableToken),
+    [tableToken],
+  );
 
-  // Fetch table via public edge function (no broad RLS)
+  // Fetch table via public edge function (no direct table access for anon)
   const tableQuery = useQuery({
-    queryKey: ["public-table", tableId],
+    queryKey: ["public-table", tableToken],
     queryFn: async () => {
-      if (!isValidTableId) throw new Error("ID de mesa inválido");
+      if (!isValidToken) throw new Error("QR Code inválido");
       const { data, error } = await supabase.functions.invoke("public-table-session", {
-        body: { action: "get_table", tableId },
+        body: { action: "get_table", tableToken },
       });
       if (error) throw error;
       if (!data?.table) throw new Error("Mesa não encontrada");
       return data.table as Tables<"tables"> & { unit: Tables<"units"> };
     },
-    enabled: !!tableId && isValidTableId,
+    enabled: isValidToken,
     retry: 1,
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -115,7 +116,7 @@ export function useCustomerOrder(tableId: string) {
   });
 
   // Cart management - memoized callbacks
-  const addToCart = useCallback((product: Tables<"products">, quantity: number = 1, notes?: string, variationName?: string, variationPrice?: number) => {
+  const addToCart = useCallback((product: Tables<"products">, quantity: number = 1, notes?: string, variationName?: string, variationPrice?: number, variationId?: string) => {
     setCart((prev) => {
       const cartKey = variationName ? `${product.id}_${variationName}` : product.id;
       const existing = prev.find((item) => {
@@ -130,7 +131,7 @@ export function useCustomerOrder(tableId: string) {
             : item;
         });
       }
-      return [...prev, { product, quantity, notes, variationName, variationPrice }];
+      return [...prev, { product, quantity, notes, variationName, variationPrice, variationId }];
     });
   }, []);
 
@@ -180,71 +181,34 @@ export function useCustomerOrder(tableId: string) {
       }
 
       const changeForValue = parseFloat(changeFor) || null;
-      
+
       if (paymentMethod === "cash" && changeForValue && changeForValue < cartTotal) {
         throw new Error("Valor insuficiente para pagamento");
       }
 
-      // Sanitize customer inputs
-      const sanitizedName = customerInfo.name
-        ? customerInfo.name.trim().substring(0, 100).replace(/[<>]/g, "")
-        : null;
-      const sanitizedPhone = customerInfo.phone
-        ? customerInfo.phone.trim().substring(0, 20).replace(/[^0-9()+\- ]/g, "")
-        : null;
-
-      // Create order
-      const { data: order, error: orderError } = await supabase
-        .from("orders")
-        .insert({
-          unit_id: unitId,
-          table_id: tableId,
-          channel: "table" as const,
-          status: "pending",
-          total_price: cartTotal,
-          customer_name: sanitizedName,
-          customer_phone: sanitizedPhone,
+      // The browser only sends product ids, quantities, variation and notes.
+      // Prices, names and totals are always recalculated on the server.
+      const { data, error } = await supabase.functions.invoke("create-public-table-order", {
+        body: {
+          tableToken,
+          items: cart.map((item) => ({
+            product_id: item.product.id,
+            variation_id: item.variationId ?? null,
+            quantity: item.quantity,
+            notes: item.notes ?? null,
+          })),
+          customer_name: customerInfo.name || null,
+          customer_phone: customerInfo.phone || null,
           payment_method: paymentMethod,
           change_for: paymentMethod === "cash" ? changeForValue : null,
-        })
-        .select()
-        .single();
-
-      if (orderError) throw orderError;
-
-      // Create order items
-      const orderItems = cart.map((item) => {
-        const price = item.variationPrice ?? item.product.price;
-        return {
-          order_id: order.id,
-          product_id: item.product.id,
-          product_name: item.variationName
-            ? `${item.product.name} (${item.variationName})`
-            : item.product.name,
-          quantity: item.quantity,
-          unit_price: price,
-          total_price: price * item.quantity,
-          notes: item.notes || null,
-          variation_name: item.variationName || null,
-        };
+        },
       });
 
-      const { error: itemsError } = await supabase
-        .from("order_items")
-        .insert(orderItems);
+      if (error) throw new Error("Não foi possível criar o pedido. Tente novamente.");
+      if (data?.error) throw new Error(data.error);
+      if (!data?.order) throw new Error("Não foi possível criar o pedido.");
 
-      if (itemsError) throw itemsError;
-
-      // Update table status to occupied (fire and forget)
-      supabase
-        .from("tables")
-        .update({ status: "occupied" })
-        .eq("id", tableId)
-        .then(({ error }) => {
-          if (error) console.error("Error updating table status:", error);
-        });
-
-      return order;
+      return data.order as { id: string; order_number: number; total_price: number; tracking_token: string };
     },
     onSuccess: (order) => {
       // Haptic feedback for success
@@ -263,6 +227,8 @@ export function useCustomerOrder(tableId: string) {
             orderId: order.id,
             status: "confirmed",
             unitId: unitId,
+            tableToken,
+            billData: { customerPhone: customerInfo.phone },
           },
         }).catch((err) => {
           console.log("WhatsApp notification skipped:", err);
