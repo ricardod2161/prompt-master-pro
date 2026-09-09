@@ -85,7 +85,7 @@ serve(async (req) => {
       const unitId = table.unit_id;
 
       if (!session) {
-        return json({ session_id: null, orders: [], payments: [] });
+        return json({ orders: [], payments: [] });
       }
 
       const { data: orders, error: oErr } = await admin
@@ -108,8 +108,8 @@ serve(async (req) => {
         .order("created_at", { ascending: true });
 
       // Sanitized DTOs — no phone numbers, no internal notes/admin identifiers
+      // and no internal session identifier.
       return json({
-        session_id: session.id,
         orders: (orders ?? []).map((o: Record<string, unknown>) => ({
           id: o.id,
           order_number: o.order_number,

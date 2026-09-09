@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Slider } from "@/components/ui/slider";
-import { useTables, useCreateTable, useDeleteTable, useUpdateTableStatus, useGenerateQRCode, useRotateTableToken, type Table, type TableStatus } from "@/hooks/useTables";
+import { useTables, useCreateTable, useDeleteTable, useUpdateTableStatus, useReleaseTable, useGenerateQRCode, useRotateTableToken, OPEN_BILL_MESSAGE, type Table, type TableStatus } from "@/hooks/useTables";
 import { useOrders } from "@/hooks/useOrders";
 import { useTableBill } from "@/hooks/useTableBill";
 import { useUnit } from "@/contexts/UnitContext";
@@ -778,6 +778,7 @@ export default function Tables() {
   const createTable = useCreateTable();
   const deleteTable = useDeleteTable();
   const updateTableStatus = useUpdateTableStatus();
+  const releaseTable = useReleaseTable();
   const generateQRCode = useGenerateQRCode();
   const rotateToken = useRotateTableToken();
 
@@ -936,20 +937,13 @@ export default function Tables() {
     setBillSheetOpen(true);
   }, []);
 
-  // Handle releasing a table — confirm if there are active orders
-  const handleRelease = useCallback((tableId: string, activeOrderCount: number) => {
-    const doRelease = () => {
-      setUpdatingTableId(tableId);
-      updateTableStatus.mutateAsync({ tableId, status: "free" }).finally(() => setUpdatingTableId(null));
-    };
+  // Releasing a table is a single server transaction: it closes the open bill
+  // session and frees the table, or fails with an open-bill error.
+  const handleRelease = useCallback((tableId: string) => {
+    setUpdatingTableId(tableId);
+    releaseTable.mutateAsync(tableId).catch(() => undefined).finally(() => setUpdatingTableId(null));
+  }, [releaseTable]);
 
-    if (activeOrderCount > 0) {
-      // We let the AlertDialog in TableCard handle the confirmation
-      doRelease();
-    } else {
-      doRelease();
-    }
-  }, [updateTableStatus]);
 
   if (isLoading) {
     return (
@@ -1092,7 +1086,7 @@ export default function Tables() {
                   onToggleStatus={() => handleToggleStatus(table.id, table.status || "free")}
                   onGenerateQR={() => handleGenerateQR(table)}
                   onDelete={() => deleteTable.mutate(table.id)}
-                  onRelease={table.status !== "free" ? () => handleRelease(table.id, activeOrders.length) : undefined}
+                  onRelease={table.status !== "free" ? () => handleRelease(table.id) : undefined}
                   onNewOrder={() => navigate(`/pos?tableId=${table.id}`)}
                   onViewOrders={() => handleViewOrders(table)}
                   isUpdating={updatingTableId === table.id}
@@ -1137,7 +1131,8 @@ export default function Tables() {
 }
 
 // ============= RELEASE WRAPPER WITH CONFIRM =============
-// Wraps TableCard to add AlertDialog confirmation when releasing a table with active orders
+// Wraps TableCard to add confirmation when releasing a table.
+// A table with an open bill can never be freed: the server rejects it.
 function ReleaseWrapper({
   table,
   activeOrders,
@@ -1175,31 +1170,27 @@ function ReleaseWrapper({
         {...rest}
       />
 
-      {/* Confirm release with active orders */}
+      {/* Open bill: releasing is blocked — no bypass button */}
       <AlertDialog open={releaseConfirmOpen} onOpenChange={setReleaseConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-amber-500" />
-              Liberar Mesa {table.number}?
+              <AlertCircle className="h-5 w-5 text-destructive" />
+              Mesa {table.number} com conta aberta
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
-                <p>Esta mesa possui pedidos ativos. Deseja mesmo liberar?</p>
-                <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-                  ⚠️ <strong>{activeOrders.length} pedido{activeOrders.length > 1 ? "s" : ""} ativo{activeOrders.length > 1 ? "s" : ""}</strong> — Total: <strong>R$ {totalRevenue.toFixed(2)}</strong>
+                <p>{OPEN_BILL_MESSAGE}</p>
+                <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
+                  {activeOrders.length} pedido{activeOrders.length > 1 ? "s" : ""} ativo{activeOrders.length > 1 ? "s" : ""} — Total: <strong>R$ {totalRevenue.toFixed(2)}</strong>
                 </div>
-                <p className="text-xs text-muted-foreground">Recomendamos fechar a conta antes de liberar a mesa.</p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { setReleaseConfirmOpen(false); onRelease?.(); }}
-              className="bg-amber-500 text-white hover:bg-amber-600"
-            >
-              Liberar mesmo assim
+            <AlertDialogCancel>Fechar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => setReleaseConfirmOpen(false)}>
+              Ver conta
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1207,3 +1198,4 @@ function ReleaseWrapper({
     </>
   );
 }
+
