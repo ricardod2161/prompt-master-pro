@@ -75,7 +75,7 @@ serve(async (req) => {
 
       const { data: payments } = await admin
         .from("bill_payments")
-        .select("id, amount, payment_method, split_type, split_details, status, created_at, customer_name")
+        .select("id, amount, payment_method, split_type, split_details, created_at, customer_name")
         .eq("table_id", tableId)
         .order("created_at", { ascending: true });
 
@@ -104,7 +104,6 @@ serve(async (req) => {
           payment_method: p.payment_method,
           split_type: p.split_type,
           split_details: p.split_details,
-          status: p.status ?? null,
           created_at: p.created_at,
           customer_name: maskName(p.customer_name),
           table_id: tableId,
