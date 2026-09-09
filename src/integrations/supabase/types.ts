@@ -400,6 +400,7 @@ export type Database = {
           is_legacy: boolean
           notification_sent_at: string | null
           payment_method: string | null
+          session_id: string | null
           split_details: Json | null
           split_type: string | null
           status: string
@@ -418,6 +419,7 @@ export type Database = {
           is_legacy?: boolean
           notification_sent_at?: string | null
           payment_method?: string | null
+          session_id?: string | null
           split_details?: Json | null
           split_type?: string | null
           status?: string
@@ -436,6 +438,7 @@ export type Database = {
           is_legacy?: boolean
           notification_sent_at?: string | null
           payment_method?: string | null
+          session_id?: string | null
           split_details?: Json | null
           split_type?: string | null
           status?: string
@@ -443,6 +446,13 @@ export type Database = {
           unit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "bill_payments_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "table_sessions"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "bill_payments_table_id_fkey"
             columns: ["table_id"]
@@ -946,6 +956,7 @@ export type Database = {
           locked_at: string | null
           payment_id: string | null
           sent_at: string | null
+          session_id: string | null
           status: string
           type: string
           unit_id: string
@@ -960,6 +971,7 @@ export type Database = {
           locked_at?: string | null
           payment_id?: string | null
           sent_at?: string | null
+          session_id?: string | null
           status?: string
           type: string
           unit_id: string
@@ -974,6 +986,7 @@ export type Database = {
           locked_at?: string | null
           payment_id?: string | null
           sent_at?: string | null
+          session_id?: string | null
           status?: string
           type?: string
           unit_id?: string
@@ -985,6 +998,13 @@ export type Database = {
             columns: ["payment_id"]
             isOneToOne: false
             referencedRelation: "bill_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_outbox_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "table_sessions"
             referencedColumns: ["id"]
           },
           {
@@ -1152,6 +1172,7 @@ export type Database = {
           notes: string | null
           order_number: number
           payment_method: string | null
+          session_id: string | null
           status: Database["public"]["Enums"]["order_status"] | null
           table_id: string | null
           total_price: number
@@ -1169,6 +1190,7 @@ export type Database = {
           notes?: string | null
           order_number?: number
           payment_method?: string | null
+          session_id?: string | null
           status?: Database["public"]["Enums"]["order_status"] | null
           table_id?: string | null
           total_price?: number
@@ -1186,6 +1208,7 @@ export type Database = {
           notes?: string | null
           order_number?: number
           payment_method?: string | null
+          session_id?: string | null
           status?: Database["public"]["Enums"]["order_status"] | null
           table_id?: string | null
           total_price?: number
@@ -1194,6 +1217,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "orders_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "table_sessions"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "orders_table_id_fkey"
             columns: ["table_id"]
@@ -1603,6 +1633,60 @@ export type Database = {
           unit_id?: string | null
         }
         Relationships: []
+      }
+      table_sessions: {
+        Row: {
+          closed_at: string | null
+          closed_by: string | null
+          created_at: string
+          id: string
+          opened_at: string
+          opened_by: string | null
+          status: string
+          table_id: string
+          unit_id: string
+          updated_at: string
+        }
+        Insert: {
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          id?: string
+          opened_at?: string
+          opened_by?: string | null
+          status?: string
+          table_id: string
+          unit_id: string
+          updated_at?: string
+        }
+        Update: {
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          id?: string
+          opened_at?: string
+          opened_by?: string | null
+          status?: string
+          table_id?: string
+          unit_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "table_sessions_table_id_fkey"
+            columns: ["table_id"]
+            isOneToOne: false
+            referencedRelation: "tables"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "table_sessions_unit_id_fkey"
+            columns: ["unit_id"]
+            isOneToOne: false
+            referencedRelation: "units"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       tables: {
         Row: {
@@ -2202,6 +2286,10 @@ export type Database = {
       delete_order_cascade: { Args: { _order_id: string }; Returns: undefined }
       expire_pending_pix_transactions: { Args: never; Returns: number }
       get_default_unit: { Args: { _user_id: string }; Returns: string }
+      get_or_open_table_session: {
+        Args: { _opened_by?: string; _table_id: string }
+        Returns: string
+      }
       get_user_units: {
         Args: { _user_id: string }
         Returns: {
@@ -2233,36 +2321,25 @@ export type Database = {
       }
       is_developer: { Args: { _user_id: string }; Returns: boolean }
       is_valid_order_access: { Args: { order_id: string }; Returns: boolean }
+      open_table_session: { Args: { _table_id: string }; Returns: string }
       reset_order_counter: { Args: { _unit_id: string }; Returns: undefined }
       reset_unit_data: { Args: { _unit_id: string }; Returns: undefined }
       rotate_table_public_token: {
         Args: { _table_id: string }
         Returns: string
       }
-      stripe_apply_payment:
-        | {
-            Args: {
-              _amount: number
-              _currency: string
-              _event_id: string
-              _order_id: string
-              _session_id: string
-              _unit_id: string
-            }
-            Returns: Json
-          }
-        | {
-            Args: {
-              _amount: number
-              _currency: string
-              _event_id: string
-              _lease?: string
-              _order_id: string
-              _session_id: string
-              _unit_id: string
-            }
-            Returns: Json
-          }
+      stripe_apply_payment: {
+        Args: {
+          _amount: number
+          _currency: string
+          _event_id: string
+          _lease?: string
+          _order_id: string
+          _session_id: string
+          _unit_id: string
+        }
+        Returns: Json
+      }
       stripe_claim_event: {
         Args: { _event_id: string; _event_type: string }
         Returns: Json
