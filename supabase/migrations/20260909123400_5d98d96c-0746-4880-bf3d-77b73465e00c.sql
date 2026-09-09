@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.check_bill_payment_rate_limit() FROM PUBLIC, anon, authenticated;

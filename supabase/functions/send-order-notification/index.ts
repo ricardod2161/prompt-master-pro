@@ -246,32 +246,36 @@ serve(async (req) => {
 
     // Authentication & Authorization
     const authHeader = req.headers.get("Authorization");
-    if (authHeader?.startsWith("Bearer ")) {
-      // Authenticated caller (staff) — verify identity and unit access
-      const authClient = createClient(supabaseUrl, supabaseAnon, {
-        global: { headers: { Authorization: authHeader } },
-      });
-      const token = authHeader.replace("Bearer ", "");
-      const { data: claimsData, error: claimsError } = await authClient.auth.getClaims(token);
+    const isSupabaseKey =
+      authHeader?.replace("Bearer ", "") === supabaseAnon ||
+      authHeader?.replace("Bearer ", "") === supabaseKey;
 
-      if (!claimsError && claimsData?.claims?.sub) {
-        const userId = claimsData.claims.sub;
-        const { data: hasAccess } = await supabase.rpc("has_unit_access", {
-          _user_id: userId,
-          _unit_id: unitId,
-        });
-        if (!hasAccess) {
-          return new Response(
-            JSON.stringify({ success: false, error: "Sem acesso a esta unidade" }),
-            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
+    if (authHeader?.startsWith("Bearer ") && !isSupabaseKey) {
+      // Authenticated caller (staff) — identity MUST be valid, otherwise abort
+      const token = authHeader.replace("Bearer ", "");
+      const { data: userData, error: userError } = await supabase.auth.getUser(token);
+
+      if (userError || !userData?.user?.id) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Token inválido" }),
+          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
       }
-      // If claims check fails but token was provided, we still proceed
-      // because the order-unit validation below provides a safety net
+
+      const { data: hasAccess } = await supabase.rpc("has_unit_access", {
+        _user_id: userData.user.id,
+        _unit_id: unitId,
+      });
+      if (!hasAccess) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Sem acesso a esta unidade" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
-    // Anonymous callers (customers placing table orders) are allowed through
-    // but the order-unit ownership check below prevents abuse
+    // Anonymous callers (customers at a table) are allowed only for the
+    // order/unit pair validated below.
+
 
     // Get WhatsApp settings for the unit
     const { data: settings, error: settingsError } = await supabase

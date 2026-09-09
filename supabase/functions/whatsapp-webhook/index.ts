@@ -1770,6 +1770,28 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Método não permitido" }), {
+      status: 405,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  // Shared-secret protection (Evolution must send it as header or query param).
+  const webhookSecret = Deno.env.get("WHATSAPP_WEBHOOK_SECRET");
+  if (webhookSecret) {
+    const provided =
+      req.headers.get("x-webhook-secret") ||
+      req.headers.get("x-evolution-secret") ||
+      new URL(req.url).searchParams.get("secret");
+    if (provided !== webhookSecret) {
+      console.warn("[WEBHOOK] Rejected request with invalid secret");
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+  }
 
   try {
     const supabase = createClient(
@@ -1778,7 +1800,11 @@ serve(async (req) => {
     );
 
     const payload: EvolutionWebhookPayload = await req.json();
-    console.log("Webhook received:", JSON.stringify(payload, null, 2));
+    // Never log full payloads (contain phone numbers and message contents).
+    console.log(
+      `Webhook received: event=${payload?.event} instance=${payload?.instance ? "set" : "none"}`,
+    );
+
 
     // Handle message status updates (delivered/read)
     if (payload.event === "messages.update") {

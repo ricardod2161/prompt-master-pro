@@ -28,8 +28,10 @@ interface BillPayment {
   payment_method: string | null;
   split_type: string | null;
   split_details: Json | null;
+  status?: "pending" | "confirmed" | "rejected" | "cancelled";
   created_at: string;
 }
+
 
 export function useSplitBill(
   tableId: string,
@@ -63,20 +65,30 @@ export function useSplitBill(
     staleTime: 10 * 1000,
   });
 
-  // Calculate total already paid
+  // Only operator-confirmed payments reduce the balance
   const totalPaid = useMemo(() => {
-    return (paymentsQuery.data || []).reduce((sum, p) => sum + Number(p.amount), 0);
+    return (paymentsQuery.data || [])
+      .filter((p) => (p.status ?? "confirmed") === "confirmed")
+      .reduce((sum, p) => sum + Number(p.amount), 0);
   }, [paymentsQuery.data]);
 
-  // Calculate remaining balance
+  // Pending payments already registered (awaiting operator confirmation)
+  const totalPending = useMemo(() => {
+    return (paymentsQuery.data || [])
+      .filter((p) => p.status === "pending")
+      .reduce((sum, p) => sum + Number(p.amount), 0);
+  }, [paymentsQuery.data]);
+
+  // Calculate remaining balance (already-registered amounts cannot be paid twice)
   const remainingBalance = useMemo(() => {
-    return Math.max(0, billTotal - totalPaid);
-  }, [billTotal, totalPaid]);
+    return Math.max(0, billTotal - totalPaid - totalPending);
+  }, [billTotal, totalPaid, totalPending]);
 
   // Calculate payment count
   const paymentsCount = useMemo(() => {
     return (paymentsQuery.data || []).length;
   }, [paymentsQuery.data]);
+
 
   // Calculate amount to pay based on split method
   const amountToPay = useMemo(() => {
@@ -172,29 +184,15 @@ export function useSplitBill(
         }
       }
 
-      // 3. Check if bill is fully paid
-      if (newRemainingBalance <= 0.01) {
-        // Mark all orders as delivered
-        const orderIds = orders.map((o) => o.id);
-        if (orderIds.length > 0) {
-          await supabase
-            .from("orders")
-            .update({ status: "delivered" })
-            .in("id", orderIds);
-        }
-
-        // Free the table
-        await supabase
-          .from("tables")
-          .update({ status: "free" })
-          .eq("id", tableId);
-      }
-
+      // 3. Bill closing/table freeing is NOT done here: it depends on the
+      // operator confirming the payment (or a verified Stripe webhook).
       return {
         payment: paymentData,
-        billFullyPaid: newRemainingBalance <= 0.01,
+        billFullyPaid: false,
+        awaitingConfirmation: true,
       };
     },
+
     onSuccess: () => {
       setPaymentSuccess(true);
       // Invalidate queries to refresh data
@@ -261,7 +259,9 @@ export function useSplitBill(
 
     // Payment state
     totalPaid,
+    totalPending,
     remainingBalance,
+
     paymentsCount,
     amountToPay,
     payments: paymentsQuery.data || [],

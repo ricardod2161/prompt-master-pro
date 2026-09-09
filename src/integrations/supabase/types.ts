@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.1"
+    PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
@@ -390,6 +390,8 @@ export type Database = {
       bill_payments: {
         Row: {
           amount: number
+          confirmed_at: string | null
+          confirmed_by: string | null
           created_at: string
           customer_name: string | null
           customer_phone: string
@@ -397,11 +399,14 @@ export type Database = {
           payment_method: string | null
           split_details: Json | null
           split_type: string | null
+          status: string
           table_id: string
           unit_id: string
         }
         Insert: {
           amount: number
+          confirmed_at?: string | null
+          confirmed_by?: string | null
           created_at?: string
           customer_name?: string | null
           customer_phone: string
@@ -409,11 +414,14 @@ export type Database = {
           payment_method?: string | null
           split_details?: Json | null
           split_type?: string | null
+          status?: string
           table_id: string
           unit_id: string
         }
         Update: {
           amount?: number
+          confirmed_at?: string | null
+          confirmed_by?: string | null
           created_at?: string
           customer_name?: string | null
           customer_phone?: string
@@ -421,6 +429,7 @@ export type Database = {
           payment_method?: string | null
           split_details?: Json | null
           split_type?: string | null
+          status?: string
           table_id?: string
           unit_id?: string
         }
@@ -1445,6 +1454,48 @@ export type Database = {
           },
         ]
       }
+      stripe_webhook_events: {
+        Row: {
+          amount_total: number | null
+          created_at: string
+          currency: string | null
+          event_id: string
+          event_type: string
+          id: string
+          order_id: string | null
+          payload: Json
+          processed_at: string
+          session_id: string | null
+          unit_id: string | null
+        }
+        Insert: {
+          amount_total?: number | null
+          created_at?: string
+          currency?: string | null
+          event_id: string
+          event_type: string
+          id?: string
+          order_id?: string | null
+          payload?: Json
+          processed_at?: string
+          session_id?: string | null
+          unit_id?: string | null
+        }
+        Update: {
+          amount_total?: number | null
+          created_at?: string
+          currency?: string | null
+          event_id?: string
+          event_type?: string
+          id?: string
+          order_id?: string | null
+          payload?: Json
+          processed_at?: string
+          session_id?: string | null
+          unit_id?: string | null
+        }
+        Relationships: []
+      }
       tables: {
         Row: {
           capacity: number | null
@@ -1452,6 +1503,7 @@ export type Database = {
           id: string
           number: number
           occupied_at: string | null
+          public_token: string
           qr_code: string | null
           status: Database["public"]["Enums"]["table_status"] | null
           unit_id: string
@@ -1463,6 +1515,7 @@ export type Database = {
           id?: string
           number: number
           occupied_at?: string | null
+          public_token?: string
           qr_code?: string | null
           status?: Database["public"]["Enums"]["table_status"] | null
           unit_id: string
@@ -1474,6 +1527,7 @@ export type Database = {
           id?: string
           number?: number
           occupied_at?: string | null
+          public_token?: string
           qr_code?: string | null
           status?: Database["public"]["Enums"]["table_status"] | null
           unit_id?: string
@@ -2032,13 +2086,11 @@ export type Database = {
       }
       is_developer: { Args: { _user_id: string }; Returns: boolean }
       is_valid_order_access: { Args: { order_id: string }; Returns: boolean }
-      reset_order_counter: {
-        Args: { _unit_id: string; _user_id: string }
-        Returns: undefined
-      }
-      reset_unit_data: {
-        Args: { _unit_id: string; _user_id: string }
-        Returns: undefined
+      reset_order_counter: { Args: { _unit_id: string }; Returns: undefined }
+      reset_unit_data: { Args: { _unit_id: string }; Returns: undefined }
+      rotate_table_public_token: {
+        Args: { _table_id: string }
+        Returns: string
       }
     }
     Enums: {
@@ -2094,12 +2146,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2123,11 +2175,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2148,11 +2200,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2173,11 +2225,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2190,11 +2242,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
