@@ -7,6 +7,8 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface BillOrderItem {
   name: string;
   quantity: number;
@@ -333,98 +335,139 @@ serve(async (req) => {
         });
       }
 
-      // Server-side recomputation: never trust client billData
-      const requestedPhone = String(
-        (billData as { customerPhone?: string } | undefined)?.customerPhone ?? "",
-      ).replace(/\D/g, "");
+      // ---- Partial payment: every value comes from the database ----
+      if (status === "partial_payment") {
+        const paymentId = String(rawBody?.paymentId ?? "");
+        if (!UUID_RE.test(paymentId)) {
+          return new Response(JSON.stringify({ success: false, error: "paymentId obrigatório" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
 
-      const { data: tableOrders } = await supabase
-        .from("orders")
-        .select(
-          "id, order_number, created_at, total_price, customer_name, customer_phone, status, order_items(product_name, quantity, unit_price, total_price)",
-        )
-        .eq("table_id", capTable.id)
-        .in("status", ["pending", "preparing", "ready", "delivered"])
-        .order("created_at", { ascending: true });
-
-      const openOrders = tableOrders ?? [];
-
-      // The recipient must already be known to this table (no arbitrary numbers)
-      const knownPhones = new Set(
-        openOrders
-          .map((o: { customer_phone: string | null }) => (o.customer_phone ?? "").replace(/\D/g, ""))
-          .filter(Boolean),
-      );
-      const { data: tablePayments } = await supabase
-        .from("bill_payments")
-        .select("amount, status, customer_phone, customer_name")
-        .eq("table_id", capTable.id);
-      for (const p of tablePayments ?? []) {
-        const ph = (p.customer_phone ?? "").replace(/\D/g, "");
-        if (ph) knownPhones.add(ph);
-      }
-
-      if (!requestedPhone || !knownPhones.has(requestedPhone)) {
-        return new Response(
-          JSON.stringify({ success: false, error: "Telefone não autorizado para esta mesa" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-        );
-      }
-
-      const serverTotal = openOrders.reduce(
-        (s: number, o: { total_price: number }) => s + Number(o.total_price),
-        0,
-      );
-      const serverName =
-        openOrders.find((o: { customer_name: string | null }) => o.customer_name)?.customer_name ||
-        "Cliente";
-
-      if (status === "bill_close") {
-        billData = {
-          orders: openOrders.map((o: {
-            order_number: number;
-            created_at: string;
-            total_price: number;
-            order_items: Array<{ product_name: string; quantity: number; unit_price: number; total_price: number }>;
-          }) => ({
-            orderNumber: o.order_number,
-            createdAt: o.created_at,
-            total: Number(o.total_price),
-            items: (o.order_items ?? []).map((i) => ({
-              name: i.product_name,
-              quantity: i.quantity,
-              unitPrice: Number(i.unit_price),
-              totalPrice: Number(i.total_price),
-            })),
-          })),
-          totalAmount: serverTotal,
-          customerName: serverName,
-          customerPhone: requestedPhone,
-        };
-      } else if (status === "partial_payment") {
-        const confirmedPaid = (tablePayments ?? [])
-          .filter((p: { status: string | null }) => (p.status ?? "confirmed") === "confirmed")
-          .reduce((s: number, p: { amount: number }) => s + Number(p.amount), 0);
-        const pendingPaid = (tablePayments ?? [])
-          .filter((p: { status: string | null }) => p.status === "pending")
-          .reduce((s: number, p: { amount: number }) => s + Number(p.amount), 0);
-        const lastAmount = Number(
-          (billData as PartialPaymentData | undefined)?.paidAmount ?? 0,
+        // Atomically claims the receipt: the payment must exist, belong to the
+        // table behind the token, not be rejected/cancelled, and never have
+        // been notified before. Amount, phone, name and balance come from the DB.
+        const { data: claimed, error: claimError } = await supabase.rpc(
+          "claim_bill_payment_notification",
+          { _payment_id: paymentId, _table_token: tableToken },
         );
 
+        if (claimError) {
+          const msg = claimError.message || "";
+          const map: Record<string, [string, number]> = {
+            INVALID_TABLE_TOKEN: ["Token de mesa inválido", 401],
+            PAYMENT_NOT_FOUND: ["Pagamento não encontrado", 404],
+            PAYMENT_TABLE_MISMATCH: ["Pagamento não pertence a esta mesa", 403],
+            PAYMENT_NOT_ELIGIBLE: ["Pagamento não elegível para comprovante", 403],
+            ALREADY_NOTIFIED: ["Comprovante já enviado", 409],
+          };
+          for (const key of Object.keys(map)) {
+            if (msg.includes(key)) {
+              return new Response(JSON.stringify({ success: false, error: map[key][0] }), {
+                status: map[key][1],
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+              });
+            }
+          }
+          return new Response(JSON.stringify({ success: false, error: "Falha ao validar pagamento" }), {
+            status: 500,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        const c = claimed as Record<string, unknown>;
+        if (String(c.unit_id) !== unitId) {
+          return new Response(JSON.stringify({ success: false, error: "Unidade inválida" }), {
+            status: 403,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
         billData = {
-          totalAmount: serverTotal,
-          paidAmount: lastAmount,
-          totalPaid: confirmedPaid,
-          remainingBalance: Math.max(0, serverTotal - confirmedPaid - pendingPaid),
-          customerName: serverName,
-          customerPhone: requestedPhone,
-          splitType: "custom",
-          paymentsCount: (tablePayments ?? []).length,
+          totalAmount: Number(c.total_amount),
+          paidAmount: Number(c.amount),
+          totalPaid: Number(c.total_paid),
+          remainingBalance: Number(c.remaining_balance),
+          customerName: String(c.customer_name),
+          customerPhone: String(c.customer_phone),
+          splitType: String(c.split_type),
+          paymentsCount: Number(c.payments_count),
         };
       } else {
-        billData = undefined;
+        // Server-side recomputation: never trust client billData
+        const requestedPhone = String(
+          (billData as { customerPhone?: string } | undefined)?.customerPhone ?? "",
+        ).replace(/\D/g, "");
+
+        const { data: tableOrders } = await supabase
+          .from("orders")
+          .select(
+            "id, order_number, created_at, total_price, customer_name, customer_phone, status, order_items(product_name, quantity, unit_price, total_price)",
+          )
+          .eq("table_id", capTable.id)
+          .in("status", ["pending", "preparing", "ready", "delivered"])
+          .order("created_at", { ascending: true });
+
+        const openOrders = tableOrders ?? [];
+
+        // The recipient must already be known to this table (no arbitrary numbers)
+        const knownPhones = new Set(
+          openOrders
+            .map((o: { customer_phone: string | null }) => (o.customer_phone ?? "").replace(/\D/g, ""))
+            .filter(Boolean),
+        );
+        const { data: tablePayments } = await supabase
+          .from("bill_payments")
+          .select("customer_phone")
+          .eq("table_id", capTable.id);
+        for (const p of tablePayments ?? []) {
+          const ph = (p.customer_phone ?? "").replace(/\D/g, "");
+          if (ph) knownPhones.add(ph);
+        }
+
+        if (!requestedPhone || !knownPhones.has(requestedPhone)) {
+          return new Response(
+            JSON.stringify({ success: false, error: "Telefone não autorizado para esta mesa" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+
+        const serverTotal = openOrders.reduce(
+          (s: number, o: { total_price: number }) => s + Number(o.total_price),
+          0,
+        );
+        const serverName =
+          openOrders.find((o: { customer_name: string | null }) => o.customer_name)?.customer_name ||
+          "Cliente";
+
+        if (status === "bill_close") {
+          billData = {
+            orders: openOrders.map((o: {
+              order_number: number;
+              created_at: string;
+              total_price: number;
+              order_items: Array<{ product_name: string; quantity: number; unit_price: number; total_price: number }>;
+            }) => ({
+              orderNumber: o.order_number,
+              createdAt: o.created_at,
+              total: Number(o.total_price),
+              items: (o.order_items ?? []).map((i) => ({
+                name: i.product_name,
+                quantity: i.quantity,
+                unitPrice: Number(i.unit_price),
+                totalPrice: Number(i.total_price),
+              })),
+            })),
+            totalAmount: serverTotal,
+            customerName: serverName,
+            customerPhone: requestedPhone,
+          };
+        } else {
+          billData = undefined;
+        }
       }
+
     }
 
 

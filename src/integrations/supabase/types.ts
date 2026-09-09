@@ -397,6 +397,8 @@ export type Database = {
           customer_phone: string
           id: string
           idempotency_key: string | null
+          is_legacy: boolean
+          notification_sent_at: string | null
           payment_method: string | null
           split_details: Json | null
           split_type: string | null
@@ -413,6 +415,8 @@ export type Database = {
           customer_phone: string
           id?: string
           idempotency_key?: string | null
+          is_legacy?: boolean
+          notification_sent_at?: string | null
           payment_method?: string | null
           split_details?: Json | null
           split_type?: string | null
@@ -429,6 +433,8 @@ export type Database = {
           customer_phone?: string
           id?: string
           idempotency_key?: string | null
+          is_legacy?: boolean
+          notification_sent_at?: string | null
           payment_method?: string | null
           split_details?: Json | null
           split_type?: string | null
@@ -1047,6 +1053,7 @@ export type Database = {
           id: string
           method: Database["public"]["Enums"]["payment_method"]
           order_id: string
+          stripe_session_id: string | null
         }
         Insert: {
           amount: number
@@ -1054,6 +1061,7 @@ export type Database = {
           id?: string
           method: Database["public"]["Enums"]["payment_method"]
           order_id: string
+          stripe_session_id?: string | null
         }
         Update: {
           amount?: number
@@ -1061,6 +1069,7 @@ export type Database = {
           id?: string
           method?: Database["public"]["Enums"]["payment_method"]
           order_id?: string
+          stripe_session_id?: string | null
         }
         Relationships: [
           {
@@ -1481,11 +1490,14 @@ export type Database = {
       stripe_webhook_events: {
         Row: {
           amount_total: number | null
+          attempts: number
           created_at: string
           currency: string | null
           event_id: string
           event_type: string
           id: string
+          last_error: string | null
+          locked_at: string | null
           order_id: string | null
           payload: Json
           processed_at: string
@@ -1495,11 +1507,14 @@ export type Database = {
         }
         Insert: {
           amount_total?: number | null
+          attempts?: number
           created_at?: string
           currency?: string | null
           event_id: string
           event_type: string
           id?: string
+          last_error?: string | null
+          locked_at?: string | null
           order_id?: string | null
           payload?: Json
           processed_at?: string
@@ -1509,11 +1524,14 @@ export type Database = {
         }
         Update: {
           amount_total?: number | null
+          attempts?: number
           created_at?: string
           currency?: string | null
           event_id?: string
           event_type?: string
           id?: string
+          last_error?: string | null
+          locked_at?: string | null
           order_id?: string | null
           payload?: Json
           processed_at?: string
@@ -2039,6 +2057,10 @@ export type Database = {
         Args: { _daily?: number; _monthly?: number; _system_slug: string }
         Returns: undefined
       }
+      claim_bill_payment_notification: {
+        Args: { _payment_id: string; _table_token: string }
+        Returns: Json
+      }
       consume_marketing_credit: {
         Args: { _unit_id: string; _user_id: string }
         Returns: boolean
@@ -2144,6 +2166,29 @@ export type Database = {
       rotate_table_public_token: {
         Args: { _table_id: string }
         Returns: string
+      }
+      stripe_apply_payment: {
+        Args: {
+          _amount: number
+          _currency: string
+          _event_id: string
+          _order_id: string
+          _session_id: string
+          _unit_id: string
+        }
+        Returns: Json
+      }
+      stripe_claim_event: {
+        Args: { _event_id: string; _event_type: string }
+        Returns: string
+      }
+      stripe_fail_event: {
+        Args: { _event_id: string; _reason: string }
+        Returns: undefined
+      }
+      stripe_finish_event: {
+        Args: { _event_id: string; _reason?: string }
+        Returns: undefined
       }
     }
     Enums: {
