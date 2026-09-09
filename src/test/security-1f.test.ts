@@ -17,11 +17,13 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 const FIXTURE = {
   unitId: "ed3783ad-826a-46c2-a9a9-87d6e7fcd809",
-  tableId: "fc17792c-b2cc-4238-92a1-15913e758575",
-  tableToken: "a336acecb95a47e70158be7048cb3e2c",
+  // Mesa QA exclusiva desta suíte (9002), para não disputar o limite de
+  // requisições com as demais suítes de segurança.
+  tableId: "21cfe3ce-31c6-43f6-ad6e-f6e6e2ce15ee",
+  tableToken: "7f38375e6668d7c635c935c92c2cc357",
   productId: "8ea43467-8028-47fc-8fa7-8ef75b597497",
   productPrice: 12.34,
-  otherTableId: "324160fb-52c7-4f88-be83-6b93035e50ab",
+  otherTableId: "fc17792c-b2cc-4238-92a1-15913e758575",
 };
 
 const URL = (import.meta.env.VITE_SUPABASE_URL ?? process.env.VITE_SUPABASE_URL) as string;
