@@ -16,6 +16,9 @@ interface WebhookTabProps {
 export function WebhookTab({ webhookUrl, copied, onCopy, webhookSecret }: WebhookTabProps) {
   const [revealed, setRevealed] = useState(false);
   const [secretCopied, setSecretCopied] = useState(false);
+  const [fullCopied, setFullCopied] = useState(false);
+
+  const fullUrl = webhookSecret ? `${webhookUrl}/${webhookSecret}` : "";
 
   const copySecret = async () => {
     if (!webhookSecret) return;
@@ -25,13 +28,22 @@ export function WebhookTab({ webhookUrl, copied, onCopy, webhookSecret }: Webhoo
     setTimeout(() => setSecretCopied(false), 2000);
   };
 
+  const copyFullUrl = async () => {
+    if (!fullUrl) return;
+    await navigator.clipboard.writeText(fullUrl);
+    setFullCopied(true);
+    toast({ title: "URL copiada!", description: "Cole no campo URL do webhook da Evolution API." });
+    setTimeout(() => setFullCopied(false), 2000);
+  };
+
   const steps = [
     "Acesse o painel da Evolution API",
-    "Vá em Configurações da Instância → Webhook",
-    "Cole a URL acima no campo de Webhook",
-    'Adicione o cabeçalho (header) "x-webhook-secret" com a chave abaixo',
-    'Ative os eventos "messages.upsert"',
-    "Salve as configurações",
+    "Vá em Events → Webhook",
+    "Ative a opção Enabled",
+    "Cole no campo URL a opção recomendada (URL com chave incluída)",
+    'Deixe "Webhook by Events" desligado',
+    'Ative apenas o evento "MESSAGES_UPSERT" (e MESSAGES_UPDATE se quiser status)',
+    "Clique em Save",
   ];
 
 
