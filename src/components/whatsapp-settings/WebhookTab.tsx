@@ -1,23 +1,39 @@
+import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Check, Copy, Link } from "lucide-react";
+import { AlertCircle, Check, Copy, Eye, EyeOff, Link } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 
 interface WebhookTabProps {
   webhookUrl: string;
   copied: boolean;
   onCopy: () => void;
+  webhookSecret?: string | null;
 }
 
-export function WebhookTab({ webhookUrl, copied, onCopy }: WebhookTabProps) {
+export function WebhookTab({ webhookUrl, copied, onCopy, webhookSecret }: WebhookTabProps) {
+  const [revealed, setRevealed] = useState(false);
+  const [secretCopied, setSecretCopied] = useState(false);
+
+  const copySecret = async () => {
+    if (!webhookSecret) return;
+    await navigator.clipboard.writeText(webhookSecret);
+    setSecretCopied(true);
+    toast({ title: "Chave copiada!", description: "Cole no cabeçalho x-webhook-secret da Evolution API." });
+    setTimeout(() => setSecretCopied(false), 2000);
+  };
+
   const steps = [
     "Acesse o painel da Evolution API",
     "Vá em Configurações da Instância → Webhook",
     "Cole a URL acima no campo de Webhook",
+    'Adicione o cabeçalho (header) "x-webhook-secret" com a chave abaixo',
     'Ative os eventos "messages.upsert"',
     "Salve as configurações",
   ];
+
 
   return (
     <Card className="border shadow-sm">
