@@ -492,7 +492,8 @@ async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'm
       description,
       price,
       delivery_price,
-      category:categories(name)
+      category:categories(name),
+      variations:product_variations(id, name, price, available, sort_order)
     `)
     .eq("unit_id", unitId)
     .eq("available", true)
@@ -779,7 +780,8 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
       is_variable_price,
       min_price,
       max_price,
-      category:categories(name)
+      category:categories(name),
+      variations:product_variations(id, name, price, available, sort_order)
     `)
     .eq("unit_id", unitId)
     .eq("available", true);
