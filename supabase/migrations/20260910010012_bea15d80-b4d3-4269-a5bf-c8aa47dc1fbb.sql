@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.audit_table_session_integrity() FROM PUBLIC, anon, authenticated;
