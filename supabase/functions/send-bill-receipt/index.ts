@@ -149,9 +149,16 @@ serve(async (req) => {
       signal: controller.signal,
     });
     clearTimeout(timer);
-    await res.text();
+    const bodyText = (await res.text()).slice(0, 400);
     ok = res.ok;
-    if (!ok) return await fail(`Provedor respondeu ${res.status}`);
+    if (!ok) {
+      console.error("[BILL-RECEIPT] provider error", res.status, bodyText);
+      // Evolution answers 400/500 when the number is not a valid WhatsApp account
+      const detail = /not.*(exist|found)|invalid.*number|jid/i.test(bodyText)
+        ? "número não possui WhatsApp válido"
+        : bodyText.replace(/\s+/g, " ").slice(0, 180);
+      return await fail(`Provedor respondeu ${res.status}: ${detail}`);
+    }
   } catch (_e) {
     return await fail("Falha de rede ao contactar o provedor");
   }
