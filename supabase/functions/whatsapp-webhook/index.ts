@@ -797,6 +797,16 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
 
   // Helper: format variable price info for AI
   const formatVariablePrice = (p: any): string => {
+    const vars = (p.variations || [])
+      .filter((v: any) => v.available !== false)
+      .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    if (vars.length > 0) {
+      const list = vars
+        .map((v: any) => `   ▫️ ${v.name} - R$ ${Number(v.price).toFixed(2).replace(".", ",")}`)
+        .join("\n");
+      return `📏 *TAMANHOS/OPÇÕES DISPONÍVEIS:*\n${list}\n` +
+        `\n🔴 OBRIGATÓRIO: este produto tem MAIS DE UMA opção. NUNCA diga que existe apenas um tamanho e NUNCA escolha por conta própria. Pergunte ao cliente qual opção ele quer e informe o preço de cada uma. Ao chamar confirmar_pedido, envie o campo "tamanho" com o nome EXATO da opção escolhida.\n`;
+    }
     const isVar = p.is_variable_price || p.price === 0;
     if (!isVar) return `💰 R$ ${p.price.toFixed(2).replace(".", ",")}\n`;
     const minP = p.min_price ? `R$ ${Number(p.min_price).toFixed(2).replace(".", ",")}` : null;
@@ -837,6 +847,39 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
   return `Não encontrei nenhum produto com "${nome}" no nosso cardápio. Use a ferramenta listar_cardapio para ver os produtos disponíveis.`;
 }
 
+type VariationRow = { id: string; name: string; price: number; available?: boolean; sort_order?: number };
+
+function activeVariations(variations: any): VariationRow[] {
+  return ((variations || []) as VariationRow[])
+    .filter((v) => v && v.available !== false)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+}
+
+function hasVariations(variations: any): boolean {
+  return activeVariations(variations).length > 0;
+}
+
+function listVariationNames(variations: any): string {
+  return activeVariations(variations)
+    .map((v) => `${v.name} R$ ${Number(v.price).toFixed(2).replace(".", ",")}`)
+    .join(", ");
+}
+
+// Matches the size/option chosen by the customer against the product variations
+function resolveVariation(variations: any, tamanho?: string | null): VariationRow | null {
+  const vars = activeVariations(variations);
+  if (vars.length === 0) return null;
+  if (!tamanho) return vars.length === 1 ? vars[0] : null;
+  const wanted = normalizeProductName(String(tamanho));
+  const exact = vars.find((v) => normalizeProductName(v.name) === wanted);
+  if (exact) return exact;
+  const partial = vars.find((v) => {
+    const n = normalizeProductName(v.name);
+    return n.includes(wanted) || wanted.includes(n);
+  });
+  return partial || null;
+}
+
 async function calcularTotal(
   supabase: any,
   unitId: string,
@@ -849,7 +892,7 @@ async function calcularTotal(
   // Get all available products once for flexible matching
   const { data: allProducts } = await supabase
     .from("products")
-    .select("id, name, price, delivery_price")
+    .select("id, name, price, delivery_price, variations:product_variations(id, name, price, available, sort_order)")
     .eq("unit_id", unitId)
     .eq("available", true);
 
@@ -872,11 +915,19 @@ async function calcularTotal(
     }
 
     if (product) {
-      const typedProduct = product as { name: string; price: number; delivery_price: number | null };
-      const preco = typedProduct.price;
+      const typedProduct = product as { name: string; price: number; delivery_price: number | null; variations?: any[] };
+      const variation = resolveVariation(typedProduct.variations, (item as any).tamanho);
+      if (!variation && hasVariations(typedProduct.variations)) {
+        itensNaoEncontrados.push(
+          `${item.nome} (falta escolher o tamanho: ${listVariationNames(typedProduct.variations)})`
+        );
+        continue;
+      }
+      const preco = variation ? Number(variation.price) : typedProduct.price;
+      const nomeExibido = variation ? `${typedProduct.name} (${variation.name})` : typedProduct.name;
       const subtotal = preco * item.quantidade;
       total += subtotal;
-      detalhes.push(`• ${item.quantidade}x ${typedProduct.name} - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
+      detalhes.push(`• ${item.quantidade}x ${nomeExibido} - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
     } else {
       itensNaoEncontrados.push(item.nome);
     }
