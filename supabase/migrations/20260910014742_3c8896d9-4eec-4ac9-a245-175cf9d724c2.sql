@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.enforce_open_session_table_state() FROM PUBLIC, anon, authenticated;

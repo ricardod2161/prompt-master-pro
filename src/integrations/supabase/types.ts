@@ -2332,7 +2332,9 @@ export type Database = {
       normalize_free_tables_with_open_session: { Args: never; Returns: Json }
       open_table_session: { Args: { _table_id: string }; Returns: string }
       qa_cleanup_run: { Args: { _run_id: string }; Returns: Json }
+      qa_link_staff: { Args: { _user_id: string }; Returns: Json }
       qa_reset_rate_limits: { Args: never; Returns: number }
+      qa_unlink_staff: { Args: { _user_id: string }; Returns: Json }
       release_table: { Args: { _table_id: string }; Returns: Json }
       reset_order_counter: { Args: { _unit_id: string }; Returns: undefined }
       reset_unit_data: { Args: { _unit_id: string }; Returns: undefined }
