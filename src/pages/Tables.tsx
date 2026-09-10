@@ -671,7 +671,7 @@ function StatusLegend() {
 }
 
 // ============= BILL SHEET WRAPPER (uses real hook) =============
-function BillSheetWrapper({
+export function BillSheetWrapper({
   table,
   open,
   onOpenChange,
@@ -1138,7 +1138,7 @@ export default function Tables() {
 // ============= RELEASE WRAPPER WITH CONFIRM =============
 // Wraps TableCard to add confirmation when releasing a table.
 // A table with an open bill can never be freed: the server rejects it.
-function ReleaseWrapper({
+export function ReleaseWrapper({
   table,
   activeOrders,
   onRelease,
