@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 
 export function TeamContactSection() {
   return (
-    <section id="contato" className="py-20 border-t border-border/50 bg-card/20">
+    <section id="contato" className="py-20 border-t border-border/50 bg-card/20 scroll-mt-24">
       <div className="container mx-auto px-4">
         <div className="grid lg:grid-cols-2 gap-10 max-w-5xl">
           <div>
