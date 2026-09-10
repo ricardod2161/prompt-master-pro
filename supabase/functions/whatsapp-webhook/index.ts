@@ -1805,7 +1805,33 @@ serve(async (req) => {
     // Never log full payloads (contain phone numbers and message contents).
     console.log(
       `Webhook received: event=${payload?.event} instance=${payload?.instance ? "set" : "none"}`,
-    );
+
+    // ---- Authorization (global secret OR the unit's own webhook secret) ----
+    {
+      const envSecret = Deno.env.get("WHATSAPP_WEBHOOK_SECRET") ?? "";
+      let authorized =
+        envSecret.length >= 32 && providedSecret.length > 0 && secretsMatch(providedSecret, envSecret);
+
+      if (!authorized && providedSecret.length > 0 && payload?.instance) {
+        const { data: authSettings } = await supabase
+          .from("whatsapp_settings")
+          .select("webhook_secret")
+          .eq("instance_name", payload.instance)
+          .maybeSingle();
+        const unitSecret = authSettings?.webhook_secret ?? "";
+        authorized = unitSecret.length >= 32 && secretsMatch(providedSecret, unitSecret);
+      }
+
+      if (!authorized) {
+        console.warn("[WEBHOOK] Rejected request with invalid or missing secret");
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
+
 
 
     // Handle message status updates (delivered/read)
