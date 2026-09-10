@@ -63,6 +63,7 @@ interface Product {
   price: number;
   delivery_price: number | null;
   category: { name: string } | null;
+  variations?: Array<{ id: string; name: string; price: number; available: boolean; sort_order: number }> | null;
 }
 
 // Get emoji for category
@@ -462,6 +463,25 @@ async function executeTool(
   }
 }
 
+// Formats a menu line including size variations, when the product has them
+function formatMenuItemLine(item: Product): string {
+  const vars = (item.variations || [])
+    .filter((v) => v.available !== false)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+
+  if (vars.length > 0) {
+    const sizes = vars
+      .map((v) => `   ▫️ ${v.name} - R$ ${Number(v.price).toFixed(2).replace(".", ",")}`)
+      .join("\n");
+    return `🔶 ${item.name}\n${sizes}\n`;
+  }
+
+  const priceDisplay = item.price > 0
+    ? `R$ ${item.price.toFixed(2).replace(".", ",")}`
+    : "Preço por quantidade";
+  return `🔶 ${item.name} - ${priceDisplay}\n`;
+}
+
 // Returns multiple messages for elegant menu display - FORMATAÇÃO EXATA DA IMAGEM
 async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'multiple'; messages: string[] }> {
   const { data: products, error } = await supabase
@@ -512,10 +532,7 @@ async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'm
     firstMsg += `${firstEmoji} *${firstCategory.toUpperCase()}*\n${LINE}\n\n`;
     
     for (const item of firstItems) {
-      const priceDisplay = item.price > 0
-        ? `R$ ${item.price.toFixed(2).replace(".", ",")}`
-        : "Preço por quantidade";
-      firstMsg += `🔶 ${item.name} - ${priceDisplay}\n`;
+      firstMsg += formatMenuItemLine(item);
     }
     
     messages.push(firstMsg.trim());
@@ -530,10 +547,7 @@ async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'm
     let categoryMsg = `${LINE}\n${emoji} *${category.toUpperCase()}*\n${LINE}\n\n`;
     
     for (const item of items) {
-      const priceDisplayCat = item.price > 0
-        ? `R$ ${item.price.toFixed(2).replace(".", ",")}`
-        : "Preço por quantidade";
-      categoryMsg += `🔶 ${item.name} - ${priceDisplayCat}\n`;
+      categoryMsg += formatMenuItemLine(item);
     }
     
     messages.push(categoryMsg.trim());
