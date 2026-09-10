@@ -2034,6 +2034,7 @@ export type Database = {
           tts_voice_id: string
           unit_id: string
           updated_at: string
+          webhook_secret: string
           welcome_message: string | null
         }
         Insert: {
@@ -2050,6 +2051,7 @@ export type Database = {
           tts_voice_id?: string
           unit_id: string
           updated_at?: string
+          webhook_secret?: string
           welcome_message?: string | null
         }
         Update: {
@@ -2066,6 +2068,7 @@ export type Database = {
           tts_voice_id?: string
           unit_id?: string
           updated_at?: string
+          webhook_secret?: string
           welcome_message?: string | null
         }
         Relationships: [
