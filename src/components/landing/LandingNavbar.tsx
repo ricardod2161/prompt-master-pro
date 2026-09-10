@@ -6,11 +6,12 @@ import { cn } from "@/lib/utils";
 import { Logo } from "@/components/brand/Logo";
 
 const NAV_LINKS = [
-  { label: "Recursos", href: "#features" },
-  { label: "Como Funciona", href: "#how-it-works" },
-  { label: "Depoimentos", href: "#testimonials" },
-  { label: "Preços", href: "#pricing" },
-  { label: "FAQ", href: "#faq" },
+  { label: "Projeto", href: "#projeto" },
+  { label: "Objetivos", href: "#objetivos" },
+  { label: "Solução", href: "#solucao" },
+  { label: "Funcionalidades", href: "#funcionalidades" },
+  { label: "Resultados", href: "#resultados" },
+  { label: "Contato", href: "#contato" },
 ];
 
 export function LandingNavbar() {
@@ -27,10 +28,7 @@ export function LandingNavbar() {
 
   const scrollToSection = (href: string) => {
     setIsMobileMenuOpen(false);
-    const element = document.querySelector(href);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth" });
-    }
+    document.querySelector(href)?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
@@ -38,19 +36,17 @@ export function LandingNavbar() {
       className={cn(
         "fixed top-0 left-0 right-0 z-50 transition-all duration-300",
         isScrolled
-          ? "bg-background/80 backdrop-blur-lg border-b border-border/50 shadow-lg"
+          ? "bg-background/85 backdrop-blur-lg border-b border-border/50 shadow-lg"
           : "bg-transparent"
       )}
     >
       <div className="container mx-auto px-4">
         <div className="flex items-center justify-between h-16 lg:h-20">
-          {/* Logo */}
           <Link to="/">
             <Logo size="sm" />
           </Link>
 
-          {/* Desktop Navigation */}
-          <div className="hidden lg:flex items-center gap-8">
+          <div className="hidden lg:flex items-center gap-6">
             {NAV_LINKS.map((link) => (
               <button
                 key={link.href}
@@ -63,54 +59,44 @@ export function LandingNavbar() {
             ))}
           </div>
 
-          {/* Desktop CTA */}
-          <div className="hidden lg:flex items-center gap-3">
+          <div className="hidden lg:flex items-center">
             <Link to="/login">
               <Button variant="ghost" size="sm">
                 Entrar
               </Button>
             </Link>
-            <Link to="/login">
-              <Button size="sm" className="bg-primary hover:bg-primary/90">
-                Começar Grátis
-              </Button>
-            </Link>
           </div>
 
-          {/* Mobile Menu Button */}
           <button
             className="lg:hidden p-2 text-foreground"
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            aria-label="Abrir menu"
           >
             {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
           </button>
         </div>
 
-        {/* Mobile Menu */}
         <div
           className={cn(
             "lg:hidden overflow-hidden transition-all duration-300",
-            isMobileMenuOpen ? "max-h-96 pb-6" : "max-h-0"
+            isMobileMenuOpen ? "max-h-[28rem] pb-6" : "max-h-0"
           )}
         >
-          <div className="flex flex-col gap-4 pt-4 border-t border-border/50">
+          <div className="flex flex-col gap-3 pt-4 border-t border-border/50">
             {NAV_LINKS.map((link) => (
               <button
                 key={link.href}
                 onClick={() => scrollToSection(link.href)}
-                className="text-left text-sm font-medium text-muted-foreground hover:text-foreground transition-colors py-2"
+                className="text-left text-sm font-medium text-muted-foreground hover:text-foreground transition-colors py-1.5"
               >
                 {link.label}
               </button>
             ))}
-            <div className="flex flex-col gap-2 pt-4 border-t border-border/50">
+            <div className="pt-3 border-t border-border/50">
               <Link to="/login">
                 <Button variant="outline" className="w-full">
                   Entrar
                 </Button>
-              </Link>
-              <Link to="/login">
-                <Button className="w-full">Começar Grátis</Button>
               </Link>
             </div>
           </div>

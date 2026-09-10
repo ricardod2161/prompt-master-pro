@@ -1,181 +1,99 @@
 import { Link } from "react-router-dom";
-import { Mail, Phone, MapPin, Facebook, Instagram, Linkedin, Twitter } from "lucide-react";
+import { Mail } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 
-type FooterLink = {
-  label: string;
-  href: string;
-  external?: boolean;
-  route?: boolean;
-};
-
-const FOOTER_LINKS: Record<string, FooterLink[]> = {
-  produto: [
-    { label: "Recursos", href: "#features" },
-    { label: "Preços", href: "#pricing" },
-    { label: "Nossa Loja", href: "https://restauranteos-11roq.myshopify.com", external: true },
-    { label: "Roadmap", href: "#" },
-  ],
-  empresa: [
-    { label: "Sobre Nós", href: "#" },
-    { label: "Blog", href: "#" },
-    { label: "Carreiras", href: "#" },
-    { label: "Parceiros", href: "#" },
-  ],
-  suporte: [
-    { label: "Central de Ajuda", href: "#faq" },
-    { label: "Documentação", href: "#how-it-works" },
-    { label: "Status do Sistema", href: "#" },
-    { label: "Contato", href: "#contact" },
-  ],
-  legal: [
-    { label: "Privacidade", href: "/privacy", route: true },
-    { label: "Termos de Uso", href: "/terms", route: true },
-    { label: "Cookies", href: "/privacy", route: true },
-    { label: "LGPD", href: "/privacy", route: true },
-  ],
-};
-
-const SOCIAL_LINKS = [
-  { icon: Facebook, href: "#", label: "Facebook" },
-  { icon: Instagram, href: "#", label: "Instagram" },
-  { icon: Linkedin, href: "#", label: "LinkedIn" },
-  { icon: Twitter, href: "#", label: "Twitter" },
+const SECTIONS = [
+  { label: "Apresentação do projeto", href: "#projeto" },
+  { label: "Problema", href: "#problema" },
+  { label: "Objetivos", href: "#objetivos" },
+  { label: "Solução desenvolvida", href: "#solucao" },
+  { label: "Funcionalidades", href: "#funcionalidades" },
+  { label: "Etapas", href: "#etapas" },
+  { label: "Resultados e limitações", href: "#resultados" },
+  { label: "Próximos passos", href: "#proximos-passos" },
 ];
 
-function FooterLinkItem({ link }: { link: FooterLink }) {
+export function LandingFooter() {
   const scrollToSection = (href: string) => {
-    if (href.startsWith("#") && href.length > 1) {
-      const element = document.querySelector(href);
-      if (element) {
-        element.scrollIntoView({ behavior: "smooth" });
-      }
-    }
+    document.querySelector(href)?.scrollIntoView({ behavior: "smooth" });
   };
 
-  if (link.external) {
-    return (
-      <a
-        href={link.href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        {link.label}
-      </a>
-    );
-  }
-
-  if (link.route) {
-    return (
-      <Link
-        to={link.href}
-        className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        {link.label}
-      </Link>
-    );
-  }
-
-  if (link.href === "#") {
-    return (
-      <span className="text-sm text-muted-foreground/40 cursor-default flex items-center gap-1.5">
-        {link.label}
-        <span className="text-[10px] bg-muted text-muted-foreground/60 px-1.5 py-0.5 rounded-full leading-none">
-          Em breve
-        </span>
-      </span>
-    );
-  }
-
-  return (
-    <button
-      onClick={() => scrollToSection(link.href)}
-      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-    >
-      {link.label}
-    </button>
-  );
-}
-
-export function LandingFooter() {
   return (
     <footer className="border-t border-border/50 bg-card/30">
-      <div className="container mx-auto px-4 py-16">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-8 lg:gap-12">
-          {/* Brand Column */}
-          <div className="col-span-2 lg:col-span-2">
+      <div className="container mx-auto px-4 py-14">
+        <div className="grid md:grid-cols-3 gap-10">
+          <div>
             <Link to="/" className="mb-4 inline-block">
               <Logo size="sm" />
             </Link>
-
-            <p className="text-sm text-muted-foreground mb-6 max-w-xs">
-              Sistema completo de gestão para restaurantes. Simplifique suas operações 
-              e aumente seus lucros com tecnologia inteligente.
+            <p className="text-sm text-muted-foreground max-w-xs">
+              Sistema web de gestão para restaurantes, desenvolvido como projeto científico e
+              apresentado em Mossoró, Rio Grande do Norte.
             </p>
-
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <Mail className="w-4 h-4" />
-                <span>ricardodelima1988@gmail.com</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4" />
-                <span>(98) 98254-9505</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4" />
-                <span>Alexandria, RN - Brasil</span>
-              </div>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground mt-4">
+              <Mail className="w-4 h-4" />
+              <a
+                href="mailto:ricardodelima1988@gmail.com"
+                className="hover:text-foreground transition-colors break-all"
+              >
+                ricardodelima1988@gmail.com
+              </a>
             </div>
           </div>
 
-          {/* Links Columns */}
-          {(["produto", "empresa", "suporte", "legal"] as const).map((section) => (
-            <div key={section}>
-              <h4 className="font-semibold mb-4 capitalize">
-                {section === "produto" ? "Produto" : section === "empresa" ? "Empresa" : section === "suporte" ? "Suporte" : "Legal"}
-              </h4>
-              <ul className="space-y-2">
-                {FOOTER_LINKS[section].map((link) => (
-                  <li key={link.label}>
-                    <FooterLinkItem link={link} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <div>
+            <h4 className="font-semibold mb-4">Seções</h4>
+            <ul className="space-y-2">
+              {SECTIONS.map((s) => (
+                <li key={s.href}>
+                  <button
+                    onClick={() => scrollToSection(s.href)}
+                    className="text-sm text-muted-foreground hover:text-foreground transition-colors text-left"
+                  >
+                    {s.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="font-semibold mb-4">Informações</h4>
+            <ul className="space-y-2">
+              <li>
+                <Link
+                  to="/privacy"
+                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Privacidade
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/terms"
+                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Termos de uso
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/login"
+                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Acesso ao sistema
+                </Link>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        {/* Bottom Bar */}
-        <div className="mt-12 pt-8 border-t border-border/50 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="mt-12 pt-8 border-t border-border/50">
           <p className="text-sm text-muted-foreground">
-            © {new Date().getFullYear()} Paulo Ricardo Dantas de Lima — RestaurantOS. Todos os direitos reservados.
+            © {new Date().getFullYear()} Paulo Ricardo Dantas de Lima — RestaurantOS. Projeto
+            acadêmico; conteúdo desta página limitado ao que foi efetivamente desenvolvido e
+            testado.
           </p>
-
-          <div className="flex items-center gap-4">
-            {SOCIAL_LINKS.map((social) => {
-              const isDisabled = social.href === "#";
-              return isDisabled ? (
-                <span
-                  key={social.label}
-                  className="p-2 rounded-lg text-muted-foreground/40 cursor-default"
-                  aria-label={social.label}
-                >
-                  <social.icon className="w-5 h-5" />
-                </span>
-              ) : (
-                <a
-                  key={social.label}
-                  href={social.href}
-                  className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                  aria-label={social.label}
-                >
-                  <social.icon className="w-5 h-5" />
-                </a>
-              );
-            })}
-          </div>
         </div>
       </div>
     </footer>
