@@ -472,3 +472,47 @@
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
 }
+
+/* ── Tela de descanso (Modo apresentação) ───────────────────────────── */
+.screensaver-surface {
+  background:
+    radial-gradient(circle at 50% 45%, #ffffff 0%, #f4f6f9 55%, #e9edf2 100%);
+}
+
+.screensaver-halo {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0) 58%),
+    radial-gradient(circle at 50% 48%, rgba(148, 163, 184, 0.22) 0%, rgba(148, 163, 184, 0) 70%);
+  animation: screensaver-breathe 12s ease-in-out infinite;
+}
+
+.screensaver-grid {
+  background-image:
+    linear-gradient(rgba(100, 116, 139, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(100, 116, 139, 0.07) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(circle at 50% 50%, black 20%, transparent 78%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, black 20%, transparent 78%);
+}
+
+.screensaver-logo {
+  filter: drop-shadow(0 24px 48px rgba(30, 58, 138, 0.18));
+  animation: screensaver-drift 18s ease-in-out infinite;
+}
+
+@keyframes screensaver-breathe {
+  0%, 100% { opacity: 0.65; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+
+@keyframes screensaver-drift {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-14px) scale(1.015); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screensaver-halo,
+  .screensaver-logo {
+    animation: none !important;
+  }
+}
