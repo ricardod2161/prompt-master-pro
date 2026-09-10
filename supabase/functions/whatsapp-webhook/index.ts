@@ -63,6 +63,7 @@ interface Product {
   price: number;
   delivery_price: number | null;
   category: { name: string } | null;
+  variations?: Array<{ id: string; name: string; price: number; available: boolean; sort_order: number }> | null;
 }
 
 // Get emoji for category
@@ -271,7 +272,8 @@ const tools = [
               type: "object",
               properties: {
                 nome: { type: "string", description: "Nome do produto" },
-                quantidade: { type: "number", description: "Quantidade do item" }
+                quantidade: { type: "number", description: "Quantidade do item" },
+                tamanho: { type: "string", description: "Nome EXATO do tamanho/opção escolhida (ex: Pequena, Média, Grande), obrigatório quando o produto tem mais de uma opção" }
               },
               required: ["nome", "quantidade"]
             }
@@ -304,7 +306,8 @@ const tools = [
               type: "object",
               properties: {
                 nome: { type: "string", description: "Nome do produto" },
-                quantidade: { type: "number", description: "Quantidade" }
+                quantidade: { type: "number", description: "Quantidade" },
+                tamanho: { type: "string", description: "Nome EXATO do tamanho/opção escolhida pelo cliente (ex: Pequena, Média, Grande). Obrigatório quando o produto tem variações." }
               },
               required: ["nome", "quantidade"]
             }
@@ -462,6 +465,25 @@ async function executeTool(
   }
 }
 
+// Formats a menu line including size variations, when the product has them
+function formatMenuItemLine(item: Product): string {
+  const vars = (item.variations || [])
+    .filter((v) => v.available !== false)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+
+  if (vars.length > 0) {
+    const sizes = vars
+      .map((v) => `   ▫️ ${v.name} - R$ ${Number(v.price).toFixed(2).replace(".", ",")}`)
+      .join("\n");
+    return `🔶 ${item.name}\n${sizes}\n`;
+  }
+
+  const priceDisplay = item.price > 0
+    ? `R$ ${item.price.toFixed(2).replace(".", ",")}`
+    : "Preço por quantidade";
+  return `🔶 ${item.name} - ${priceDisplay}\n`;
+}
+
 // Returns multiple messages for elegant menu display - FORMATAÇÃO EXATA DA IMAGEM
 async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'multiple'; messages: string[] }> {
   const { data: products, error } = await supabase
@@ -472,7 +494,8 @@ async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'm
       description,
       price,
       delivery_price,
-      category:categories(name)
+      category:categories(name),
+      variations:product_variations(id, name, price, available, sort_order)
     `)
     .eq("unit_id", unitId)
     .eq("available", true)
@@ -512,10 +535,7 @@ async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'm
     firstMsg += `${firstEmoji} *${firstCategory.toUpperCase()}*\n${LINE}\n\n`;
     
     for (const item of firstItems) {
-      const priceDisplay = item.price > 0
-        ? `R$ ${item.price.toFixed(2).replace(".", ",")}`
-        : "Preço por quantidade";
-      firstMsg += `🔶 ${item.name} - ${priceDisplay}\n`;
+      firstMsg += formatMenuItemLine(item);
     }
     
     messages.push(firstMsg.trim());
@@ -530,10 +550,7 @@ async function listarCardapio(supabase: any, unitId: string): Promise<{ type: 'm
     let categoryMsg = `${LINE}\n${emoji} *${category.toUpperCase()}*\n${LINE}\n\n`;
     
     for (const item of items) {
-      const priceDisplayCat = item.price > 0
-        ? `R$ ${item.price.toFixed(2).replace(".", ",")}`
-        : "Preço por quantidade";
-      categoryMsg += `🔶 ${item.name} - ${priceDisplayCat}\n`;
+      categoryMsg += formatMenuItemLine(item);
     }
     
     messages.push(categoryMsg.trim());
@@ -765,7 +782,8 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
       is_variable_price,
       min_price,
       max_price,
-      category:categories(name)
+      category:categories(name),
+      variations:product_variations(id, name, price, available, sort_order)
     `)
     .eq("unit_id", unitId)
     .eq("available", true);
@@ -781,6 +799,16 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
 
   // Helper: format variable price info for AI
   const formatVariablePrice = (p: any): string => {
+    const vars = (p.variations || [])
+      .filter((v: any) => v.available !== false)
+      .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    if (vars.length > 0) {
+      const list = vars
+        .map((v: any) => `   ▫️ ${v.name} - R$ ${Number(v.price).toFixed(2).replace(".", ",")}`)
+        .join("\n");
+      return `📏 *TAMANHOS/OPÇÕES DISPONÍVEIS:*\n${list}\n` +
+        `\n🔴 OBRIGATÓRIO: este produto tem MAIS DE UMA opção. NUNCA diga que existe apenas um tamanho e NUNCA escolha por conta própria. Pergunte ao cliente qual opção ele quer e informe o preço de cada uma. Ao chamar confirmar_pedido, envie o campo "tamanho" com o nome EXATO da opção escolhida.\n`;
+    }
     const isVar = p.is_variable_price || p.price === 0;
     if (!isVar) return `💰 R$ ${p.price.toFixed(2).replace(".", ",")}\n`;
     const minP = p.min_price ? `R$ ${Number(p.min_price).toFixed(2).replace(".", ",")}` : null;
@@ -821,6 +849,39 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
   return `Não encontrei nenhum produto com "${nome}" no nosso cardápio. Use a ferramenta listar_cardapio para ver os produtos disponíveis.`;
 }
 
+type VariationRow = { id: string; name: string; price: number; available?: boolean; sort_order?: number };
+
+function activeVariations(variations: any): VariationRow[] {
+  return ((variations || []) as VariationRow[])
+    .filter((v) => v && v.available !== false)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+}
+
+function hasVariations(variations: any): boolean {
+  return activeVariations(variations).length > 0;
+}
+
+function listVariationNames(variations: any): string {
+  return activeVariations(variations)
+    .map((v) => `${v.name} R$ ${Number(v.price).toFixed(2).replace(".", ",")}`)
+    .join(", ");
+}
+
+// Matches the size/option chosen by the customer against the product variations
+function resolveVariation(variations: any, tamanho?: string | null): VariationRow | null {
+  const vars = activeVariations(variations);
+  if (vars.length === 0) return null;
+  if (!tamanho) return vars.length === 1 ? vars[0] : null;
+  const wanted = normalizeProductName(String(tamanho));
+  const exact = vars.find((v) => normalizeProductName(v.name) === wanted);
+  if (exact) return exact;
+  const partial = vars.find((v) => {
+    const n = normalizeProductName(v.name);
+    return n.includes(wanted) || wanted.includes(n);
+  });
+  return partial || null;
+}
+
 async function calcularTotal(
   supabase: any,
   unitId: string,
@@ -833,7 +894,7 @@ async function calcularTotal(
   // Get all available products once for flexible matching
   const { data: allProducts } = await supabase
     .from("products")
-    .select("id, name, price, delivery_price")
+    .select("id, name, price, delivery_price, variations:product_variations(id, name, price, available, sort_order)")
     .eq("unit_id", unitId)
     .eq("available", true);
 
@@ -856,11 +917,19 @@ async function calcularTotal(
     }
 
     if (product) {
-      const typedProduct = product as { name: string; price: number; delivery_price: number | null };
-      const preco = typedProduct.price;
+      const typedProduct = product as { name: string; price: number; delivery_price: number | null; variations?: any[] };
+      const variation = resolveVariation(typedProduct.variations, (item as any).tamanho);
+      if (!variation && hasVariations(typedProduct.variations)) {
+        itensNaoEncontrados.push(
+          `${item.nome} (falta escolher o tamanho: ${listVariationNames(typedProduct.variations)})`
+        );
+        continue;
+      }
+      const preco = variation ? Number(variation.price) : typedProduct.price;
+      const nomeExibido = variation ? `${typedProduct.name} (${variation.name})` : typedProduct.name;
       const subtotal = preco * item.quantidade;
       total += subtotal;
-      detalhes.push(`• ${item.quantidade}x ${typedProduct.name} - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
+      detalhes.push(`• ${item.quantidade}x ${nomeExibido} - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
     } else {
       itensNaoEncontrados.push(item.nome);
     }
@@ -881,7 +950,7 @@ async function calcularTotal(
 
 interface ConfirmarPedidoArgs {
   cliente: { nome: string };
-  itens: Array<{ nome: string; quantidade: number; preco_informado?: number }>;
+  itens: Array<{ nome: string; quantidade: number; preco_informado?: number; tamanho?: string }>;
   modalidade: "entrega" | "retirada" | "local";
   endereco?: {
     rua: string;
@@ -955,6 +1024,7 @@ async function confirmarPedido(
   const orderItems: Array<{
     product_id: string;
     product_name: string;
+    variation_name: string | null;
     unit_price: number;
     quantity: number;
     total_price: number;
@@ -964,7 +1034,7 @@ async function confirmarPedido(
   // Get all available products for flexible matching
   const { data: allProducts } = await supabase
     .from("products")
-    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price")
+    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price, variations:product_variations(id, name, price, available, sort_order)")
     .eq("unit_id", unitId)
     .eq("available", true);
 
@@ -1015,7 +1085,33 @@ async function confirmarPedido(
     }
 
     if (product) {
-      const typedProduct = product as { id: string; name: string; price: number; delivery_price: number | null; is_variable_price: boolean; min_price: number | null; max_price: number | null };
+      const typedProduct = product as { id: string; name: string; price: number; delivery_price: number | null; is_variable_price: boolean; min_price: number | null; max_price: number | null; variations?: any[] };
+
+      // Produtos com tamanhos/opções: o preço vem SEMPRE da variação escolhida
+      const variation = resolveVariation(typedProduct.variations, item.tamanho);
+      if (hasVariations(typedProduct.variations) && !variation) {
+        itensNaoEncontrados.push(
+          `${item.nome} — falta escolher o tamanho (${listVariationNames(typedProduct.variations)})`
+        );
+        console.log(`[ORDER] Missing variation for "${item.nome}"`);
+        continue;
+      }
+      if (variation) {
+        const precoVar = Number(variation.price);
+        const subtotalVar = precoVar * item.quantidade;
+        totalPrice += subtotalVar;
+        orderItems.push({
+          product_id: typedProduct.id,
+          product_name: typedProduct.name,
+          variation_name: variation.name,
+          unit_price: precoVar,
+          quantity: item.quantidade,
+          total_price: subtotalVar
+        });
+        console.log(`[ORDER] Matched "${item.nome}" → "${typedProduct.name} (${variation.name})" @ R$ ${precoVar}`);
+        continue;
+      }
+
       // Se produto tem preço variável, usar valor informado pelo cliente
       let preco = typedProduct.price;
       const isVariable = typedProduct.is_variable_price || preco === 0;
@@ -1050,6 +1146,7 @@ async function confirmarPedido(
       orderItems.push({
         product_id: typedProduct.id,
         product_name: typedProduct.name,
+        variation_name: null,
         unit_price: preco,
         quantity: item.quantidade,
         total_price: subtotal
@@ -1115,6 +1212,7 @@ async function confirmarPedido(
     order_id: order.id,
     product_id: item.product_id,
     product_name: item.product_name,
+    variation_name: item.variation_name,
     unit_price: item.unit_price,
     quantity: item.quantity,
     total_price: item.total_price
@@ -2985,6 +3083,11 @@ Exemplo: "Prazer em te atender, [Nome]! 😊 Posso mostrar nosso cardápio ou vo
 ETAPA 3 - ESCOLHA DOS ITENS:
 ⚠️ OBRIGATÓRIO: Use listar_cardapio para mostrar o cardápio ao cliente. NUNCA descreva produtos sem usar a ferramenta.
 ⚠️ OBRIGATÓRIO: Use buscar_produto para responder dúvidas sobre produtos específicos (preço, ingredientes, disponibilidade).
+📏 TAMANHOS/OPÇÕES: se a ferramenta mostrar TAMANHOS/OPÇÕES DISPONÍVEIS para o produto, o cliente DEVE escolher uma delas.
+   → NUNCA diga que o produto tem "tamanho único" sem confirmar na ferramenta.
+   → NUNCA escolha o tamanho pelo cliente e NUNCA invente preço.
+   → Liste todas as opções com os preços e pergunte qual ele prefere.
+   → Ao chamar calcular_total e confirmar_pedido, envie o campo "tamanho" com o nome EXATO da opção escolhida.
 🚫 NUNCA invente preços, descrições ou disponibilidade sem consultar a ferramenta.
 MEMORIZE os nomes EXATOS dos produtos que aparecem nas ferramentas!
 IMPORTANTE: Quando usar listar_cardapio, o cardápio já será enviado automaticamente ao cliente em mensagens formatadas separadas.

@@ -82,6 +82,7 @@ Incluir no prompt gerado instruções sobre as ferramentas que o bot tem acesso:
 - *func_anotar_pedido*: Para registrar o pedido no sistema após confirmação EXPLÍCITA do cliente. Usar APENAS quando o cliente confirmar todo o pedido.
 - *listar_cardapio*: Buscar o cardápio real do sistema. Quando o cliente pedir para ver o cardápio, usar esta ferramenta. O cardápio será enviado automaticamente — NÃO repita na resposta.
 - *buscar_produto*: Buscar um produto específico no sistema por nome. Usar quando o cliente perguntar sobre um item.
+- TAMANHOS/OPÇÕES: quando a ferramenta mostrar tamanhos (ex.: Pequena, Média, Grande), o bot DEVE listar todas as opções com preços e pedir que o cliente escolha. NUNCA afirmar "tamanho único" e NUNCA escolher pelo cliente. O tamanho escolhido deve ser enviado no campo "tamanho" ao registrar o pedido.
 
 Instruir o bot: "Você tem acesso a funções do sistema. Use-as conforme necessário. NUNCA invente itens de cardápio — sempre busque no sistema."
 
