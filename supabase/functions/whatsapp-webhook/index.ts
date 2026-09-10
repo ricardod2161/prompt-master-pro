@@ -1782,7 +1782,16 @@ serve(async (req) => {
   // Accepted secrets: the global WHATSAPP_WEBHOOK_SECRET env var (if configured)
   // or the per-unit secret stored in whatsapp_settings.webhook_secret.
   // The secret is never accepted in the query string (it would leak into logs/proxies).
-  const providedSecret = req.headers.get("x-webhook-secret") ?? "";
+  // Some Evolution API versions have no custom-header field in the UI, so the
+  // secret is also accepted as the last path segment: /whatsapp-webhook/<secret>
+  let providedSecret = req.headers.get("x-webhook-secret") ?? "";
+  if (!providedSecret) {
+    try {
+      const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+      const idx = parts.indexOf("whatsapp-webhook");
+      if (idx >= 0 && parts.length > idx + 1) providedSecret = parts[idx + 1];
+    } catch (_e) { /* ignore */ }
+  }
   const secretsMatch = (provided: string, expected: string) => {
     const a = new TextEncoder().encode(provided);
     const b = new TextEncoder().encode(expected);
