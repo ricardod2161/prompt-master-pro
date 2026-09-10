@@ -1,57 +1,73 @@
-import { Check, AlertTriangle } from "lucide-react";
+import { Check, Info } from "lucide-react";
 
 const RESULTS = [
-  "O sistema está no ar e permite executar, de ponta a ponta, o caminho de um atendimento: cadastro do cardápio, pedido, preparo, conta da mesa, pagamento e relatório.",
-  "Os dados de cada restaurante cadastrado ficam separados por unidade, com acesso controlado por login.",
-  "As rotinas críticas de conta de mesa e de pagamento passaram a ser executadas no servidor, evitando estados inconsistentes.",
-  "A base de testes automatizados do projeto é executada a cada alteração e serve como verificação das regras de acesso e de negócio.",
+  {
+    title: "Módulos desenvolvidos",
+    text: "Cardápio, pedidos, tela da cozinha, mesas e contas, caixa, estoque, relatórios, controle de acesso e atendimento por WhatsApp.",
+  },
+  {
+    title: "Fluxos integrados",
+    text: "É possível percorrer, de ponta a ponta, o caminho de um atendimento: cadastro do cardápio, pedido, preparo, entrega ou conta da mesa, recebimento e relatório.",
+  },
+  {
+    title: "Organização dos registros",
+    text: "Os dados ficam separados por unidade e, no salão, por sessão de atendimento da mesa, de modo que cada conta corresponde a uma ocupação específica.",
+  },
+  {
+    title: "Rotinas críticas no servidor",
+    text: "Fechamento de conta, liberação de mesa e confirmação de pagamento são executados no servidor, o que evita registros pela metade.",
+  },
+  {
+    title: "Recursos apresentados na demonstração",
+    text: "Pedido pelo QR Code da mesa, acompanhamento do pedido pelo cliente, atendimento por WhatsApp e emissão de cobrança Pix.",
+  },
+  {
+    title: "Verificações de segurança",
+    text: "O projeto mantém uma base de testes de regras de acesso e de negócio, executada durante as rodadas de correção do sistema.",
+  },
 ];
 
-const LIMITS = [
-  "O sistema ainda não foi utilizado na rotina de um restaurante real; os testes foram feitos com dados do próprio ambiente de desenvolvimento.",
-  "Não há pesquisa de campo, entrevistas, questionários nem avaliação de usuários finais.",
-  "Não foram medidos ganhos de tempo, de custo ou de produtividade — essas medições exigem uso real e ainda não existem.",
-  "A integração com WhatsApp apresentou falhas e permanece em correção.",
-  "Os pagamentos eletrônicos foram exercitados apenas em ambiente de teste, sem operação comercial.",
-  "A impressão térmica depende de equipamento específico e não foi validada em ambiente real.",
+const SCOPE = [
+  "O que foi avaliado até aqui é o funcionamento do sistema: se cada fluxo executa o que se propõe e se os registros ficam corretos e isolados por unidade.",
+  "Funcionalidade e impacto são coisas diferentes. Esta página não apresenta ganhos de produtividade, economia ou redução de erros, porque essas medições exigem comparação antes e depois em uso real.",
+  "A conferência dos pagamentos eletrônicos ainda depende de confirmação do operador, e a impressão térmica depende do equipamento instalado no restaurante.",
 ];
 
 export function ResultsSection() {
   return (
-    <section id="resultados" className="py-20 border-t border-border/50 bg-card/20">
+    <section id="resultados" className="py-20 border-t border-border/50 bg-card/20 scroll-mt-24">
       <div className="container mx-auto px-4">
         <div className="max-w-3xl mb-12">
-          <h2 className="text-2xl md:text-4xl font-bold mb-4">Resultados e limitações</h2>
+          <h2 className="text-2xl md:text-4xl font-bold mb-4">Resultados do desenvolvimento</h2>
           <p className="text-muted-foreground leading-relaxed">
-            Os itens abaixo descrevem o que foi efetivamente observado no ambiente do projeto. O
-            que ainda não foi verificado aparece como limitação, e não como resultado.
+            O que foi construído e pode ser demonstrado ao vivo durante a apresentação.
           </p>
         </div>
 
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="rounded-2xl border border-primary/30 bg-primary/5 p-6">
-            <h3 className="font-semibold mb-4">Resultados observados</h3>
-            <ul className="space-y-3">
-              {RESULTS.map((r) => (
-                <li key={r} className="flex gap-3 text-sm text-muted-foreground leading-relaxed">
-                  <Check className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                  <span>{r}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {RESULTS.map((r) => (
+            <div key={r.title} className="rounded-2xl border border-primary/25 bg-primary/5 p-5">
+              <div className="flex items-center gap-2 mb-2">
+                <Check className="w-4 h-4 text-primary shrink-0" />
+                <h3 className="font-semibold text-sm">{r.title}</h3>
+              </div>
+              <p className="text-sm text-muted-foreground leading-relaxed">{r.text}</p>
+            </div>
+          ))}
+        </div>
 
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-6">
-            <h3 className="font-semibold mb-4">Limitações reconhecidas</h3>
-            <ul className="space-y-3">
-              {LIMITS.map((l) => (
-                <li key={l} className="flex gap-3 text-sm text-muted-foreground leading-relaxed">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  <span>{l}</span>
-                </li>
-              ))}
-            </ul>
+        <div className="mt-10 rounded-2xl border border-border/60 bg-card/50 p-6 max-w-4xl">
+          <div className="flex items-center gap-2 mb-3">
+            <Info className="w-4 h-4 text-muted-foreground" />
+            <h3 className="font-semibold text-sm">Escopo da avaliação</h3>
           </div>
+          <ul className="space-y-2.5">
+            {SCOPE.map((s) => (
+              <li key={s} className="text-sm text-muted-foreground leading-relaxed">
+                {s}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>
