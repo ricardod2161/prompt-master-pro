@@ -123,7 +123,7 @@ export function WebhookTab({ webhookUrl, copied, onCopy, webhookSecret }: Webhoo
 
 
         <div className="space-y-3">
-          <Label className="text-sm font-medium">Chave de segurança (header x-webhook-secret)</Label>
+          <Label className="text-sm font-medium">Chave de segurança (alternativa: header x-webhook-secret)</Label>
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1 p-4 bg-muted/50 rounded-xl border-2 border-dashed font-mono text-sm break-all">
               {webhookSecret
