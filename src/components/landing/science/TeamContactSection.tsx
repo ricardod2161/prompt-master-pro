@@ -18,9 +18,7 @@ export function TeamContactSection() {
                 <User className="w-4 h-4 text-primary mt-1" />
                 <div>
                   <p className="font-medium">Paulo Ricardo Dantas de Lima</p>
-                  <p className="text-sm text-muted-foreground">
-                    Desenvolvimento do sistema e autoria do projeto
-                  </p>
+                  <p className="text-sm text-muted-foreground">Desenvolvimento do sistema</p>
                 </div>
               </div>
               <div className="flex items-start gap-3">

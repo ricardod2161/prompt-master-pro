@@ -1,5 +1,6 @@
 import { LandingNavbar } from "@/components/landing/LandingNavbar";
 import { ProjectHero } from "@/components/landing/science/ProjectHero";
+import { SystemShowcaseSection } from "@/components/landing/science/SystemShowcaseSection";
 import { ProblemSection } from "@/components/landing/science/ProblemSection";
 import { ObjectivesSection } from "@/components/landing/science/ObjectivesSection";
 import { SolutionSection } from "@/components/landing/science/SolutionSection";
@@ -17,6 +18,7 @@ export default function Landing() {
 
       <main>
         <ProjectHero />
+        <SystemShowcaseSection />
         <ProblemSection />
         <ObjectivesSection />
         <SolutionSection />
