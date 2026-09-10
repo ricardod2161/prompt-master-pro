@@ -1778,32 +1778,21 @@ serve(async (req) => {
   }
 
   // Shared-secret protection. MANDATORY.
-  // Evolution API must send the header:  x-webhook-secret: <WHATSAPP_WEBHOOK_SECRET>
+  // Evolution API must send the header:  x-webhook-secret: <secret>
+  // Accepted secrets: the global WHATSAPP_WEBHOOK_SECRET env var (if configured)
+  // or the per-unit secret stored in whatsapp_settings.webhook_secret.
   // The secret is never accepted in the query string (it would leak into logs/proxies).
-  const webhookSecret = Deno.env.get("WHATSAPP_WEBHOOK_SECRET");
-  if (!webhookSecret || webhookSecret.length < 32) {
-    console.error("[WEBHOOK] WHATSAPP_WEBHOOK_SECRET missing or too short — refusing to process");
-    return new Response(JSON.stringify({ error: "Webhook not configured" }), {
-      status: 503,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-  {
-    const provided = req.headers.get("x-webhook-secret");
-    const a = new TextEncoder().encode(provided ?? "");
-    const b = new TextEncoder().encode(webhookSecret);
+  const providedSecret = req.headers.get("x-webhook-secret") ?? "";
+  const secretsMatch = (provided: string, expected: string) => {
+    const a = new TextEncoder().encode(provided);
+    const b = new TextEncoder().encode(expected);
     let equal = a.length === b.length;
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       if ((a[i] ?? 0) !== (b[i] ?? 1)) equal = false;
     }
-    if (!equal) {
-      console.warn("[WEBHOOK] Rejected request with invalid secret");
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-  }
+    return equal;
+  };
+
 
 
   try {
@@ -1817,6 +1806,34 @@ serve(async (req) => {
     console.log(
       `Webhook received: event=${payload?.event} instance=${payload?.instance ? "set" : "none"}`,
     );
+
+
+    // ---- Authorization (global secret OR the unit's own webhook secret) ----
+    {
+      const envSecret = Deno.env.get("WHATSAPP_WEBHOOK_SECRET") ?? "";
+      let authorized =
+        envSecret.length >= 32 && providedSecret.length > 0 && secretsMatch(providedSecret, envSecret);
+
+      if (!authorized && providedSecret.length > 0 && payload?.instance) {
+        const { data: authSettings } = await supabase
+          .from("whatsapp_settings")
+          .select("webhook_secret")
+          .eq("instance_name", payload.instance)
+          .maybeSingle();
+        const unitSecret = authSettings?.webhook_secret ?? "";
+        authorized = unitSecret.length >= 32 && secretsMatch(providedSecret, unitSecret);
+      }
+
+      if (!authorized) {
+        console.warn("[WEBHOOK] Rejected request with invalid or missing secret");
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
+
 
 
     // Handle message status updates (delivered/read)

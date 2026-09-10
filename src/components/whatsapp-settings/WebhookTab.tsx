@@ -1,23 +1,39 @@
+import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Check, Copy, Link } from "lucide-react";
+import { AlertCircle, Check, Copy, Eye, EyeOff, Link } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 
 interface WebhookTabProps {
   webhookUrl: string;
   copied: boolean;
   onCopy: () => void;
+  webhookSecret?: string | null;
 }
 
-export function WebhookTab({ webhookUrl, copied, onCopy }: WebhookTabProps) {
+export function WebhookTab({ webhookUrl, copied, onCopy, webhookSecret }: WebhookTabProps) {
+  const [revealed, setRevealed] = useState(false);
+  const [secretCopied, setSecretCopied] = useState(false);
+
+  const copySecret = async () => {
+    if (!webhookSecret) return;
+    await navigator.clipboard.writeText(webhookSecret);
+    setSecretCopied(true);
+    toast({ title: "Chave copiada!", description: "Cole no cabeçalho x-webhook-secret da Evolution API." });
+    setTimeout(() => setSecretCopied(false), 2000);
+  };
+
   const steps = [
     "Acesse o painel da Evolution API",
     "Vá em Configurações da Instância → Webhook",
     "Cole a URL acima no campo de Webhook",
+    'Adicione o cabeçalho (header) "x-webhook-secret" com a chave abaixo',
     'Ative os eventos "messages.upsert"',
     "Salve as configurações",
   ];
+
 
   return (
     <Card className="border shadow-sm">
@@ -61,7 +77,42 @@ export function WebhookTab({ webhookUrl, copied, onCopy }: WebhookTabProps) {
           </div>
         </div>
 
+        <div className="space-y-3">
+          <Label className="text-sm font-medium">Chave de segurança (header x-webhook-secret)</Label>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="flex-1 p-4 bg-muted/50 rounded-xl border-2 border-dashed font-mono text-sm break-all">
+              {webhookSecret
+                ? revealed
+                  ? webhookSecret
+                  : "•".repeat(32)
+                : "Salve as configurações da API para gerar a chave"}
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button variant="outline" className="h-auto sm:h-[60px] px-4" onClick={() => setRevealed((v) => !v)} disabled={!webhookSecret}>
+                {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>
+              <Button variant="outline" className="h-auto sm:h-[60px] px-6" onClick={copySecret} disabled={!webhookSecret}>
+                {secretCopied ? (
+                  <>
+                    <Check className="h-4 w-4 mr-2 text-green-500" />
+                    Copiado!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4 mr-2" />
+                    Copiar
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Sem esse cabeçalho, as mensagens recebidas são recusadas por segurança.
+          </p>
+        </div>
+
         <Separator />
+
 
         <div className="space-y-4">
           <h4 className="font-medium">Como configurar na Evolution API:</h4>
