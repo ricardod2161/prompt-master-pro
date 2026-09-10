@@ -10,6 +10,7 @@ import { ResultsSection } from "@/components/landing/science/ResultsSection";
 import { NextStepsSection } from "@/components/landing/science/NextStepsSection";
 import { TeamContactSection } from "@/components/landing/science/TeamContactSection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
+import { PresentationMode } from "@/components/presentation/PresentationMode";
 
 export default function Landing() {
   return (
@@ -30,6 +31,7 @@ export default function Landing() {
       </main>
 
       <LandingFooter />
+      <PresentationMode />
     </div>
   );
 }
