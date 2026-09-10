@@ -272,7 +272,8 @@ const tools = [
               type: "object",
               properties: {
                 nome: { type: "string", description: "Nome do produto" },
-                quantidade: { type: "number", description: "Quantidade do item" }
+                quantidade: { type: "number", description: "Quantidade do item" },
+                tamanho: { type: "string", description: "Nome EXATO do tamanho/opção escolhida (ex: Pequena, Média, Grande), obrigatório quando o produto tem mais de uma opção" }
               },
               required: ["nome", "quantidade"]
             }
@@ -305,7 +306,8 @@ const tools = [
               type: "object",
               properties: {
                 nome: { type: "string", description: "Nome do produto" },
-                quantidade: { type: "number", description: "Quantidade" }
+                quantidade: { type: "number", description: "Quantidade" },
+                tamanho: { type: "string", description: "Nome EXATO do tamanho/opção escolhida pelo cliente (ex: Pequena, Média, Grande). Obrigatório quando o produto tem variações." }
               },
               required: ["nome", "quantidade"]
             }
@@ -948,7 +950,7 @@ async function calcularTotal(
 
 interface ConfirmarPedidoArgs {
   cliente: { nome: string };
-  itens: Array<{ nome: string; quantidade: number; preco_informado?: number }>;
+  itens: Array<{ nome: string; quantidade: number; preco_informado?: number; tamanho?: string }>;
   modalidade: "entrega" | "retirada" | "local";
   endereco?: {
     rua: string;
@@ -1022,6 +1024,7 @@ async function confirmarPedido(
   const orderItems: Array<{
     product_id: string;
     product_name: string;
+    variation_name: string | null;
     unit_price: number;
     quantity: number;
     total_price: number;
@@ -1031,7 +1034,7 @@ async function confirmarPedido(
   // Get all available products for flexible matching
   const { data: allProducts } = await supabase
     .from("products")
-    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price")
+    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price, variations:product_variations(id, name, price, available, sort_order)")
     .eq("unit_id", unitId)
     .eq("available", true);
 
@@ -1082,7 +1085,33 @@ async function confirmarPedido(
     }
 
     if (product) {
-      const typedProduct = product as { id: string; name: string; price: number; delivery_price: number | null; is_variable_price: boolean; min_price: number | null; max_price: number | null };
+      const typedProduct = product as { id: string; name: string; price: number; delivery_price: number | null; is_variable_price: boolean; min_price: number | null; max_price: number | null; variations?: any[] };
+
+      // Produtos com tamanhos/opções: o preço vem SEMPRE da variação escolhida
+      const variation = resolveVariation(typedProduct.variations, item.tamanho);
+      if (hasVariations(typedProduct.variations) && !variation) {
+        itensNaoEncontrados.push(
+          `${item.nome} — falta escolher o tamanho (${listVariationNames(typedProduct.variations)})`
+        );
+        console.log(`[ORDER] Missing variation for "${item.nome}"`);
+        continue;
+      }
+      if (variation) {
+        const precoVar = Number(variation.price);
+        const subtotalVar = precoVar * item.quantidade;
+        totalPrice += subtotalVar;
+        orderItems.push({
+          product_id: typedProduct.id,
+          product_name: typedProduct.name,
+          variation_name: variation.name,
+          unit_price: precoVar,
+          quantity: item.quantidade,
+          total_price: subtotalVar
+        });
+        console.log(`[ORDER] Matched "${item.nome}" → "${typedProduct.name} (${variation.name})" @ R$ ${precoVar}`);
+        continue;
+      }
+
       // Se produto tem preço variável, usar valor informado pelo cliente
       let preco = typedProduct.price;
       const isVariable = typedProduct.is_variable_price || preco === 0;
@@ -1117,6 +1146,7 @@ async function confirmarPedido(
       orderItems.push({
         product_id: typedProduct.id,
         product_name: typedProduct.name,
+        variation_name: null,
         unit_price: preco,
         quantity: item.quantidade,
         total_price: subtotal
@@ -1182,6 +1212,7 @@ async function confirmarPedido(
     order_id: order.id,
     product_id: item.product_id,
     product_name: item.product_name,
+    variation_name: item.variation_name,
     unit_price: item.unit_price,
     quantity: item.quantity,
     total_price: item.total_price
@@ -3052,6 +3083,11 @@ Exemplo: "Prazer em te atender, [Nome]! 😊 Posso mostrar nosso cardápio ou vo
 ETAPA 3 - ESCOLHA DOS ITENS:
 ⚠️ OBRIGATÓRIO: Use listar_cardapio para mostrar o cardápio ao cliente. NUNCA descreva produtos sem usar a ferramenta.
 ⚠️ OBRIGATÓRIO: Use buscar_produto para responder dúvidas sobre produtos específicos (preço, ingredientes, disponibilidade).
+📏 TAMANHOS/OPÇÕES: se a ferramenta mostrar TAMANHOS/OPÇÕES DISPONÍVEIS para o produto, o cliente DEVE escolher uma delas.
+   → NUNCA diga que o produto tem "tamanho único" sem confirmar na ferramenta.
+   → NUNCA escolha o tamanho pelo cliente e NUNCA invente preço.
+   → Liste todas as opções com os preços e pergunte qual ele prefere.
+   → Ao chamar calcular_total e confirmar_pedido, envie o campo "tamanho" com o nome EXATO da opção escolhida.
 🚫 NUNCA invente preços, descrições ou disponibilidade sem consultar a ferramenta.
 MEMORIZE os nomes EXATOS dos produtos que aparecem nas ferramentas!
 IMPORTANTE: Quando usar listar_cardapio, o cardápio já será enviado automaticamente ao cliente em mensagens formatadas separadas.
