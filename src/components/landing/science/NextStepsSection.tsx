@@ -1,23 +1,22 @@
 import { ArrowUpRight } from "lucide-react";
 
 const STEPS = [
-  "Concluir a correção da integração com WhatsApp e comprovar o envio e o recebimento de mensagens.",
-  "Aplicar o sistema em um restaurante, acompanhando o uso durante um período definido.",
-  "Coletar dados de uso e o retorno da equipe do restaurante, com registro documentado.",
-  "Comparar tempos e registros antes e depois do uso, para só então falar em ganhos medidos.",
-  "Validar a impressão térmica e os pagamentos eletrônicos em ambiente real.",
-  "Avaliar acessibilidade e desempenho em aparelhos de menor capacidade.",
+  "Acompanhar o uso do sistema na rotina de um restaurante durante um período definido, com registro do que for observado.",
+  "Reunir o retorno da equipe que opera o sistema e transformar os pontos levantados em ajustes de interface.",
+  "Validar a impressão térmica de pedidos com o equipamento instalado no local.",
+  "Concluir a conferência automática dos pagamentos eletrônicos, hoje dependente de confirmação do operador.",
+  "Ampliar o atendimento automatizado por WhatsApp, avaliando os casos que ainda exigem intervenção humana.",
+  "Avaliar acessibilidade e desempenho em aparelhos de menor capacidade e em conexões instáveis.",
 ];
 
 export function NextStepsSection() {
   return (
-    <section id="proximos-passos" className="py-20 border-t border-border/50">
+    <section id="proximos-passos" className="py-20 border-t border-border/50 scroll-mt-24">
       <div className="container mx-auto px-4">
         <div className="max-w-3xl mb-10">
-          <h2 className="text-2xl md:text-4xl font-bold mb-4">Próximos passos</h2>
+          <h2 className="text-2xl md:text-4xl font-bold mb-4">Evolução do projeto</h2>
           <p className="text-muted-foreground leading-relaxed">
-            Continuidade prevista para o projeto. Nenhum dos itens abaixo foi realizado até o
-            momento.
+            Continuidade prevista para o sistema, a partir do que já está construído.
           </p>
         </div>
 

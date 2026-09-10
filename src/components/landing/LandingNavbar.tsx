@@ -7,7 +7,7 @@ import { Logo } from "@/components/brand/Logo";
 
 const NAV_LINKS = [
   { label: "Projeto", href: "#projeto" },
-  { label: "Objetivos", href: "#objetivos" },
+  { label: "Na prática", href: "#na-pratica" },
   { label: "Solução", href: "#solucao" },
   { label: "Funcionalidades", href: "#funcionalidades" },
   { label: "Resultados", href: "#resultados" },

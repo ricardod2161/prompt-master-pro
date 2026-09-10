@@ -4,13 +4,14 @@ import { Logo } from "@/components/brand/Logo";
 
 const SECTIONS = [
   { label: "Apresentação do projeto", href: "#projeto" },
+  { label: "O sistema na prática", href: "#na-pratica" },
   { label: "Problema", href: "#problema" },
   { label: "Objetivos", href: "#objetivos" },
   { label: "Solução desenvolvida", href: "#solucao" },
-  { label: "Funcionalidades", href: "#funcionalidades" },
+  { label: "Funcionalidades do sistema", href: "#funcionalidades" },
   { label: "Etapas", href: "#etapas" },
-  { label: "Resultados e limitações", href: "#resultados" },
-  { label: "Próximos passos", href: "#proximos-passos" },
+  { label: "Resultados do desenvolvimento", href: "#resultados" },
+  { label: "Evolução do projeto", href: "#proximos-passos" },
 ];
 
 export function LandingFooter() {

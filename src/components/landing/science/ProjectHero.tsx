@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ArrowRight, MapPin, FlaskConical } from "lucide-react";
+import { ArrowRight, MapPin } from "lucide-react";
+import painel from "@/assets/tela-painel.jpg";
 
 function scrollTo(id: string) {
   document.querySelector(id)?.scrollIntoView({ behavior: "smooth" });
@@ -9,45 +9,33 @@ function scrollTo(id: string) {
 
 export function ProjectHero() {
   return (
-    <section id="projeto" className="relative overflow-hidden pt-28 pb-20 lg:pt-36 lg:pb-28">
+    <section id="projeto" className="relative overflow-hidden pt-28 pb-16 lg:pt-36 lg:pb-24 scroll-mt-24">
       <div className="absolute inset-0 -z-10">
         <div className="absolute inset-0 bg-gradient-to-br from-background via-background to-primary/5" />
-        <div className="absolute top-0 right-0 w-[480px] h-[480px] bg-primary/10 rounded-full blur-3xl" />
+        <div className="absolute top-0 right-0 w-[520px] h-[520px] bg-primary/10 rounded-full blur-3xl" />
       </div>
 
       <div className="container mx-auto px-4">
-        <div className="max-w-4xl">
-          <div className="flex flex-wrap items-center gap-2 mb-6">
-            <Badge variant="outline" className="px-3 py-1 border-primary/30 bg-primary/5">
-              <FlaskConical className="w-3.5 h-3.5 mr-1.5 text-primary" />
-              Projeto científico
-            </Badge>
-            <Badge variant="outline" className="px-3 py-1">
-              <MapPin className="w-3.5 h-3.5 mr-1.5" />
-              Mossoró — Rio Grande do Norte
-            </Badge>
-          </div>
+        <div className="max-w-3xl">
+          <p className="inline-flex items-center gap-2 text-xs md:text-sm font-medium text-muted-foreground mb-6">
+            <MapPin className="w-3.5 h-3.5 text-primary" />
+            Projeto científico
+            <span className="text-border">•</span>
+            Apresentação em Mossoró/RN
+          </p>
 
           <h1 className="text-3xl md:text-5xl lg:text-6xl font-bold tracking-tight mb-6">
             <span className="bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
-              RestaurantOS:
+              RestaurantOS —
             </span>{" "}
             <span className="bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
-              um sistema web de gestão para restaurantes
+              gestão integrada do pedido ao atendimento
             </span>
           </h1>
 
-          <p className="text-base md:text-lg text-muted-foreground leading-relaxed mb-4 max-w-3xl">
-            Este é um projeto de desenvolvimento de software. Construímos uma aplicação web que
-            reúne, em um único ambiente, o registro de pedidos, o acompanhamento na cozinha, o
-            controle de mesas, o caixa e o estoque de um restaurante.
-          </p>
-          <p className="text-sm md:text-base text-muted-foreground leading-relaxed mb-8 max-w-3xl">
-            Todo o conteúdo desta página descreve apenas o que foi efetivamente construído e
-            testado no ambiente do próprio projeto. Cada funcionalidade está marcada como
-            <span className="text-foreground font-medium"> implementada</span>,
-            <span className="text-foreground font-medium"> em teste</span> ou
-            <span className="text-foreground font-medium"> proposta futura</span>.
+          <p className="text-base md:text-lg text-muted-foreground leading-relaxed mb-8 max-w-2xl">
+            Um sistema web que reúne pedidos, cozinha, mesas, caixa, estoque e comunicação por
+            WhatsApp em um único ambiente.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3">
@@ -61,7 +49,7 @@ export function ProjectHero() {
               className="h-12 px-7"
               onClick={() => scrollTo("#funcionalidades")}
             >
-              Veja as funcionalidades
+              Explore as funcionalidades
             </Button>
           </div>
 
@@ -73,6 +61,23 @@ export function ProjectHero() {
             .
           </p>
         </div>
+
+        <figure className="mt-12 lg:mt-16">
+          <div className="rounded-2xl border border-border/60 bg-card/40 p-2 shadow-2xl overflow-hidden">
+            <img
+              src={painel}
+              alt="Painel do RestaurantOS com indicadores de faturamento, pedidos e vendas por hora"
+              className="w-full rounded-xl"
+              loading="eager"
+              width={2880}
+              height={1180}
+            />
+          </div>
+          <figcaption className="mt-3 text-xs text-muted-foreground">
+            Captura real do painel, feita em ambiente de demonstração, sem dados pessoais de
+            clientes.
+          </figcaption>
+        </figure>
       </div>
     </section>
   );
