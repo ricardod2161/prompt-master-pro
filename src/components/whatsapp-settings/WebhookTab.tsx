@@ -90,6 +90,39 @@ export function WebhookTab({ webhookUrl, copied, onCopy, webhookSecret }: Webhoo
         </div>
 
         <div className="space-y-3">
+          <Label className="text-sm font-medium">
+            URL com chave incluída (recomendado — sua Evolution não tem campo de header)
+          </Label>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="flex-1 p-4 bg-muted/50 rounded-xl border-2 border-dashed font-mono text-sm break-all">
+              {fullUrl
+                ? revealed
+                  ? fullUrl
+                  : `${webhookUrl}/${"•".repeat(16)}`
+                : "Salve as configurações da API para gerar a chave"}
+            </div>
+            <Button variant="outline" className="h-auto sm:h-[60px] px-6 shrink-0" onClick={copyFullUrl} disabled={!fullUrl}>
+              {fullCopied ? (
+                <>
+                  <Check className="h-4 w-4 mr-2 text-green-500" />
+                  Copiado!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4 mr-2" />
+                  Copiar
+                </>
+              )}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Cole esta URL completa no campo URL do webhook. Não é preciso configurar nenhum cabeçalho.
+          </p>
+        </div>
+
+
+
+        <div className="space-y-3">
           <Label className="text-sm font-medium">Chave de segurança (header x-webhook-secret)</Label>
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1 p-4 bg-muted/50 rounded-xl border-2 border-dashed font-mono text-sm break-all">
