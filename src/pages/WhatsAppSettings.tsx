@@ -948,7 +948,7 @@ export default function WhatsAppSettings() {
 
           {/* Webhook Tab */}
           <TabsContent value="webhook" className="space-y-6">
-            <WebhookTab webhookUrl={WEBHOOK_URL} copied={copied} onCopy={handleCopyWebhook} />
+            <WebhookTab webhookUrl={WEBHOOK_URL} copied={copied} onCopy={handleCopyWebhook} webhookSecret={settings?.webhook_secret ?? null} />
           </TabsContent>
 
           {/* Audio Diagnostic Tab */}
