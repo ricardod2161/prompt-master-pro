@@ -1805,6 +1805,8 @@ serve(async (req) => {
     // Never log full payloads (contain phone numbers and message contents).
     console.log(
       `Webhook received: event=${payload?.event} instance=${payload?.instance ? "set" : "none"}`,
+    );
+
 
     // ---- Authorization (global secret OR the unit's own webhook secret) ----
     {
