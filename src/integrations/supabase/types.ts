@@ -2207,6 +2207,7 @@ export type Database = {
         Args: { _daily?: number; _monthly?: number; _system_slug: string }
         Returns: undefined
       }
+      audit_table_session_integrity: { Args: never; Returns: Json }
       claim_bill_payment_receipt: {
         Args: { _payment_id: string; _table_token?: string }
         Returns: Json
@@ -2328,6 +2329,7 @@ export type Database = {
       }
       is_developer: { Args: { _user_id: string }; Returns: boolean }
       is_valid_order_access: { Args: { order_id: string }; Returns: boolean }
+      normalize_free_tables_with_open_session: { Args: never; Returns: Json }
       open_table_session: { Args: { _table_id: string }; Returns: string }
       qa_cleanup_run: { Args: { _run_id: string }; Returns: Json }
       qa_reset_rate_limits: { Args: never; Returns: number }
