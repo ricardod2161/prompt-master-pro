@@ -1,5 +1,9 @@
+# AGENTS.md
 
-## WhatsApp connection
-- New units connect by QR through `whatsapp-connect` using server secrets `EVOLUTION_SERVER_URL`/`EVOLUTION_SERVER_API_KEY`; why: users must not handle provider keys.
-- `whatsapp_settings.provisioning_mode='legacy'` rows are never reprovisioned without an explicit user confirmation; old config goes to `legacy_config` and the old instance is not deleted; why: preserve working manual setups.
-- The bot auto-enables only once per pairing, after session open + webhook verified + `connection.update` received; why: never answer on a half-configured number.
+## WhatsApp
+- QR pairing runs only in the `whatsapp-connect` edge function; pairing logic lives in `supabase/functions/_shared/whatsapp-pairing*.ts` with injected deps so it is testable without Evolution. Why: keeps the global Evolution key server-side and the flow unit-testable.
+- Evolution server URL/global key come only from secrets `EVOLUTION_SERVER_URL` / `EVOLUTION_SERVER_API_KEY`; per-instance tokens live in `whatsapp_instance_credentials` (service_role only). Why: the browser must never see Evolution credentials.
+- Units with their own `api_url`/`api_token` and `provisioning_mode='legacy'` are never reprovisioned. Why: preserve existing working connections.
+- Send paths call `hydrateManagedCredentials` after loading `whatsapp_settings`. Why: managed units have no URL/token in the settings row.
+- The robot is auto-enabled once (`bot_auto_enabled_at`) only after session open AND webhook verified. Why: never answer customers through an unverified webhook.
+- `legacy_config`/`connection_event_at` columns exist but the current pairing flow does not migrate legacy units; why: a legacy-to-QR migration needs an explicit user confirmation flow first.

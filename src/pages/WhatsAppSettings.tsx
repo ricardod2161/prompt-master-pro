@@ -99,7 +99,7 @@ import { WebhookTab } from "@/components/whatsapp-settings/WebhookTab";
 import { ConversationsTab } from "@/components/whatsapp-settings/ConversationsTab";
 import { DiagnosticoTab } from "@/components/whatsapp-settings/DiagnosticoTab";
 import { SecurityTab } from "@/components/whatsapp-settings/SecurityTab";
-import { ConnectTab } from "@/components/whatsapp-settings/ConnectTab";
+import { QrConnectCard } from "@/components/whatsapp-settings/QrConnectCard";
 
 // BUG FIX: use env variable instead of hardcoded project ID
 const WEBHOOK_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/whatsapp-webhook`;
@@ -342,7 +342,8 @@ export default function WhatsAppSettings() {
     testConnection.mutate({ apiUrl, apiToken, instanceName, unitId: selectedUnit.id });
   };
 
-  const isConnected = settings?.api_url && settings?.api_token && settings?.instance_name;
+  const isConnected = (settings?.api_url && settings?.api_token && settings?.instance_name) ||
+    ((settings as any)?.provisioning_mode === "managed" && (settings as any)?.connection_status === "connected");
   const totalConversations = conversations?.length || 0;
   const activeConversations = conversations?.filter(c => c.is_bot_active)?.length || 0;
 
@@ -561,7 +562,7 @@ export default function WhatsAppSettings() {
 
           {/* API Configuration Tab */}
           <TabsContent value="api" className="space-y-6">
-            <ConnectTab unitId={selectedUnit?.id} />
+            {selectedUnit && <QrConnectCard unitId={selectedUnit.id} />}
             <Card className="border shadow-sm">
               <CardHeader className="pb-4">
                 <div className="flex items-center gap-3">

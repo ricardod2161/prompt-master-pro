@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { hydrateManagedCredentials } from "../_shared/evolution-target.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -82,9 +83,10 @@ serve(async (req) => {
     // Get WhatsApp settings for the unit
     const { data: settings } = await supabase
       .from("whatsapp_settings")
-      .select("api_url, api_token, instance_name")
+      .select("api_url, api_token, instance_name, unit_id, provisioning_mode")
       .eq("unit_id", conversation.unit_id)
       .maybeSingle();
+    await hydrateManagedCredentials(supabase, settings);
 
     // Insert message into database
     const { data: message, error: msgError } = await supabase

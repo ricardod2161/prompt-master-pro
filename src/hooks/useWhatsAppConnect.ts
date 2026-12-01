@@ -1,60 +1,85 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FunctionsHttpError } from "@supabase/supabase-js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
-export type WhatsAppConnectAction = "start" | "status" | "refresh" | "logout";
-
-export interface WhatsAppConnectState {
-  mode: "legacy" | "managed";
-  legacy: boolean;
-  status: "unknown" | "pending_qr" | "connected" | "disconnected" | "error";
-  phone: string | null;
-  connectedAt: string | null;
-  instanceName: string | null;
-  webhookOk: boolean;
-  botEnabled: boolean;
-  serverConfigured: boolean;
+export interface PairingStatus {
+  success: boolean;
+  mode: "legacy" | "managed" | "none";
+  configured: boolean;
+  connection_status: string;
+  bot_enabled: boolean;
+  connected_phone: string | null;
+  webhook_ok: boolean;
   qr?: string | null;
-  qrExpiresInSec?: number;
-  waiting?: "webhook" | "connection_event";
+  qr_expires_in?: number;
+  bot_auto_enabled?: boolean;
   error?: string;
+  code?: string;
 }
 
-async function callConnect(unitId: string, action: WhatsAppConnectAction, migrateLegacy = false) {
-  const { data, error } = await supabase.functions.invoke("whatsapp-connect", {
-    body: { action, unitId, migrateLegacy },
-  });
-  if (error) {
-    let details: { error?: unknown; mode?: string } | null = null;
-    if (error instanceof FunctionsHttpError) {
-      try { details = await error.context.json(); } catch { /* ignore */ }
-    }
-    // 409/503 carregam o estado atual junto com a mensagem
-    if (details && typeof details === "object" && "mode" in details) return details as unknown as WhatsAppConnectState;
-    throw new Error(details?.error ? String(details.error) : error.message);
+type Action = "status" | "start" | "refresh" | "logout";
+
+async function call(action: Action, unitId: string): Promise<PairingStatus> {
+  const { data, error } = await supabase.functions.invoke("whatsapp-connect", { body: { action, unitId } });
+  if (data) return data as PairingStatus;
+  // Non-2xx: the body still carries a safe, user-facing message.
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (ctx && typeof ctx.json === "function") {
+    try { return (await ctx.json()) as PairingStatus; } catch { /* ignore */ }
   }
-  return data as WhatsAppConnectState;
+  throw new Error("Não foi possível falar com o servidor");
 }
 
-export function useWhatsAppConnectStatus(unitId: string | undefined, polling: boolean) {
-  return useQuery({
-    queryKey: ["whatsapp-connect", unitId],
-    queryFn: () => callConnect(unitId!, "status"),
-    enabled: !!unitId,
-    refetchInterval: polling ? 3000 : false,
-    refetchOnWindowFocus: false,
-    staleTime: 0,
-  });
-}
-
-export function useWhatsAppConnectAction(unitId: string | undefined) {
+/** QR pairing state for one unit. Polls only while a QR is on screen. */
+export function useWhatsAppConnect(unitId: string | undefined) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ action, migrateLegacy }: { action: WhatsAppConnectAction; migrateLegacy?: boolean }) =>
-      callConnect(unitId!, action, migrateLegacy),
-    onSuccess: async () => {
-      await qc.refetchQueries({ queryKey: ["whatsapp-connect", unitId] });
+  const [status, setStatus] = useState<PairingStatus | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [busy, setBusy] = useState<Action | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const unitRef = useRef(unitId);
+  unitRef.current = unitId;
+
+  const apply = useCallback(async (r: PairingStatus, forUnit: string) => {
+    if (unitRef.current !== forUnit) return; // ignore answers for a previously selected unit
+    setStatus(r);
+    setError(r.success ? null : r.error ?? "Falha na conexão");
+    if (r.qr) { setQr(r.qr); setExpiresAt(Date.now() + (r.qr_expires_in ?? 40) * 1000); }
+    if (r.connection_status === "connected" || r.connection_status === "disconnected") { setQr(null); setExpiresAt(null); }
+    if (r.connection_status === "connected" || r.bot_auto_enabled) {
       await qc.refetchQueries({ queryKey: ["whatsapp-settings"] });
-    },
-  });
+    }
+  }, [qc]);
+
+  const run = useCallback(async (action: Action) => {
+    if (!unitId) return;
+    setBusy(action);
+    try { await apply(await call(action, unitId), unitId); }
+    catch (e) { setError(e instanceof Error ? e.message : "Falha"); }
+    finally { setBusy(null); }
+  }, [unitId, apply]);
+
+  // Reset when the unit changes.
+  useEffect(() => {
+    setStatus(null); setQr(null); setExpiresAt(null); setError(null);
+    if (unitId) void run("status");
+  }, [unitId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Poll state every 3s while a QR is displayed.
+  useEffect(() => {
+    if (!qr || !unitId) return;
+    const id = window.setInterval(() => {
+      call("status", unitId).then((r) => apply(r, unitId)).catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [qr, unitId, apply]);
+
+  return {
+    status, qr, expiresAt, busy, error,
+    start: () => run("start"),
+    refresh: () => run("refresh"),
+    logout: () => run("logout"),
+    reload: () => run("status"),
+  };
 }

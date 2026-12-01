@@ -76,7 +76,8 @@ export default function WhatsAppChat() {
   };
 
   // Check if WhatsApp is configured
-  const isConfigured = settings?.api_url && settings?.api_token && settings?.instance_name;
+  const isConfigured = (settings?.api_url && settings?.api_token && settings?.instance_name) ||
+    ((settings as any)?.provisioning_mode === "managed" && (settings as any)?.connection_status === "connected");
 
   if (!selectedUnit) {
     return (

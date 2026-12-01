@@ -22,6 +22,20 @@
       "when": 1796132698320,
       "tag": "0002_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796135130636,
+      "tag": "0003_whatsapp_qr_pairing_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796135139083,
+      "tag": "0004_whatsapp_settings_main_columns_sync",
+      "breakpoints": true
     }
   ]
 }

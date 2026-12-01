@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { chatWithFallback } from "../_shared/ai-with-fallback.ts";
+import { hydrateManagedCredentials } from "../_shared/evolution-target.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -2098,6 +2099,7 @@ serve(async (req) => {
       .select("*")
       .eq("instance_name", instanceName)
       .single();
+    if (settings) await hydrateManagedCredentials(supabase, settings);
 
     if (settingsError || !settings) {
       console.error("Settings not found for instance:", instanceName);

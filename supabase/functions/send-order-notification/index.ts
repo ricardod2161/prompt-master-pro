@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { hydrateManagedCredentials } from "../_shared/evolution-target.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -443,9 +444,10 @@ serve(async (req) => {
     // Get WhatsApp settings for the unit
     const { data: settings, error: settingsError } = await supabase
       .from("whatsapp_settings")
-      .select("api_url, api_token, instance_name, bot_enabled")
+      .select("api_url, api_token, instance_name, bot_enabled, unit_id, provisioning_mode")
       .eq("unit_id", unitId)
       .maybeSingle();
+    await hydrateManagedCredentials(supabase, settings);
 
     if (settingsError || !settings?.api_url || !settings?.api_token || !settings?.instance_name) {
       console.log("WhatsApp not configured for unit:", unitId);

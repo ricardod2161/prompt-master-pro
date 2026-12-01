@@ -68,3 +68,6 @@ verify_jwt = false
 
 [functions.send-bill-receipt]
 verify_jwt = false
+
+[functions.whatsapp-connect]
+verify_jwt = false
