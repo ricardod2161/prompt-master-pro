@@ -721,7 +721,10 @@ export default function WhatsAppSettings() {
                   <Switch
                     id="bot-enabled"
                     checked={botEnabled}
-                    onCheckedChange={setBotEnabled}
+                    onCheckedChange={(v) => {
+                      setBotEnabled(v);
+                      if (settings?.id) updateSettings.mutate({ id: settings.id, bot_enabled: v } as any);
+                    }}
                     className="data-[state=checked]:bg-green-600"
                   />
                 </div>

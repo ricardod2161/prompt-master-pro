@@ -2030,7 +2030,7 @@ serve(async (req) => {
     }
 
     // Only process incoming messages (not from us)
-    if (payload.event !== "messages.upsert" || payload.data.key.fromMe) {
+    if (payload.event !== "messages.upsert" || payload.data.key.fromMe || /@(g\.us|broadcast|newsletter)$/.test(payload.data.key.remoteJid || "")) {
       return new Response(JSON.stringify({ status: "ignored" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
