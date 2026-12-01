@@ -8,6 +8,20 @@
       "when": 1795781067404,
       "tag": "0000_scope_notifications_logs_leads_inserts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796132663969,
+      "tag": "0001_migration",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796132698320,
+      "tag": "0002_migration",
+      "breakpoints": true
     }
   ]
 }

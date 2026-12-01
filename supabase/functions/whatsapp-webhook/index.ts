@@ -1943,6 +1943,34 @@ serve(async (req) => {
 
 
 
+    // Connection lifecycle (managed QR connections only)
+    if (payload.event === "connection.update") {
+      const d: any = payload.data ?? {};
+      const state = d.state ?? d.connection ?? null;
+      const { data: cs } = await supabase
+        .from("whatsapp_settings")
+        .select("id, provisioning_mode")
+        .eq("instance_name", payload.instance)
+        .maybeSingle();
+      if (cs && cs.provisioning_mode === "managed") {
+        if (state === "open") {
+          await supabase.from("whatsapp_settings")
+            .update({ connection_event_at: new Date().toISOString() }).eq("id", cs.id);
+        } else if (state === "close") {
+          const loggedOut = Number(d.statusReason) === 401;
+          const patch: Record<string, unknown> = { connection_status: "disconnected" };
+          if (loggedOut) {
+            Object.assign(patch, { bot_enabled: false, connected_phone: null, connected_at: null, bot_auto_enabled_at: null, connection_event_at: null });
+          }
+          await supabase.from("whatsapp_settings").update(patch).eq("id", cs.id);
+        }
+      }
+      console.log(`[CONNECTION] state=${state}`);
+      return new Response(JSON.stringify({ status: "connection_noted" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // Handle message status updates (delivered/read)
     if (payload.event === "messages.update") {
       // Support multiple Evolution API payload formats

@@ -42,7 +42,27 @@ serve(async (req) => {
       );
     }
 
-    const { apiUrl, apiToken, instanceName }: TestConnectionRequest = await req.json();
+    const { apiUrl, apiToken, instanceName, unitId }: TestConnectionRequest & { unitId?: string } = await req.json();
+
+    // A unidade precisa pertencer ao usuário (admin/manager) ou ele ser developer.
+    if (!unitId || !/^[0-9a-f-]{36}$/i.test(unitId)) {
+      return new Response(JSON.stringify({ success: false, error: "unitId obrigatório" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    {
+      const svc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const uid = String(claimsData.claims.sub);
+      const [{ data: dev }, { data: access }, { data: a }, { data: m }] = await Promise.all([
+        svc.rpc("is_developer", { _user_id: uid }),
+        svc.rpc("has_unit_access", { _user_id: uid, _unit_id: unitId }),
+        svc.rpc("has_role", { _user_id: uid, _role: "admin" }),
+        svc.rpc("has_role", { _user_id: uid, _role: "manager" }),
+      ]);
+      if (!dev && !(access && (a || m))) {
+        return new Response(JSON.stringify({ success: false, error: "Sem permissão para esta unidade" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
 
     // Validate required fields
     if (!apiUrl || !apiToken || !instanceName) {
@@ -74,7 +94,6 @@ serve(async (req) => {
 
     const responseText = await response.text();
     console.log("Evolution API response status:", response.status);
-    console.log("Evolution API response:", responseText);
 
     if (!response.ok) {
       let errorMessage = "Falha ao conectar com a Evolution API";

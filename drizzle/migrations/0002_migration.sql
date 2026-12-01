@@ -1,0 +1,2 @@
+ALTER TABLE public.whatsapp_settings ADD COLUMN IF NOT EXISTS legacy_config jsonb;
+COMMENT ON COLUMN public.whatsapp_settings.legacy_config IS 'Cópia da configuração manual anterior (api_url, instance_name, api_token) guardada ao migrar para conexão gerenciada. A instância antiga não é apagada.';

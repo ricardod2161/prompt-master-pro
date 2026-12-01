@@ -245,14 +245,16 @@ export function useTestConnection() {
       apiUrl,
       apiToken,
       instanceName,
+      unitId,
     }: {
       apiUrl: string;
       apiToken: string;
       instanceName: string;
+      unitId: string;
     }) => {
       // Test connection via edge function to avoid CORS issues
       const response = await supabase.functions.invoke("test-evolution-connection", {
-        body: { apiUrl, apiToken, instanceName },
+        body: { apiUrl, apiToken, instanceName, unitId },
       });
 
       if (response.error) {

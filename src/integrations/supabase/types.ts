@@ -2065,17 +2065,26 @@ export type Database = {
         Row: {
           api_token: string | null
           api_url: string | null
+          bot_auto_enabled_at: string | null
           bot_enabled: boolean | null
+          connected_at: string | null
+          connected_phone: string | null
+          connection_event_at: string | null
+          connection_status: string
           created_at: string
           elevenlabs_api_key: string | null
           id: string
           instance_name: string | null
+          last_qr_at: string | null
+          legacy_config: Json | null
+          provisioning_mode: string
           settings_password: string | null
           system_prompt: string | null
           tts_mode: string
           tts_voice_id: string
           unit_id: string
           updated_at: string
+          webhook_configured_at: string | null
           webhook_secret: string
           welcome_message: string | null
         }
@@ -2083,34 +2092,52 @@ export type Database = {
         Insert: {
           api_token?: string | null
           api_url?: string | null
+          bot_auto_enabled_at?: string | null
           bot_enabled?: boolean | null
+          connected_at?: string | null
+          connected_phone?: string | null
+          connection_event_at?: string | null
+          connection_status?: string
           created_at?: string
           elevenlabs_api_key?: string | null
           id?: string
           instance_name?: string | null
+          last_qr_at?: string | null
+          legacy_config?: Json | null
+          provisioning_mode?: string
           settings_password?: string | null
           system_prompt?: string | null
           tts_mode?: string
           tts_voice_id?: string
           unit_id: string
           updated_at?: string
+          webhook_configured_at?: string | null
           webhook_secret?: string
           welcome_message?: string | null
         }
         Update: {
           api_token?: string | null
           api_url?: string | null
+          bot_auto_enabled_at?: string | null
           bot_enabled?: boolean | null
+          connected_at?: string | null
+          connected_phone?: string | null
+          connection_event_at?: string | null
+          connection_status?: string
           created_at?: string
           elevenlabs_api_key?: string | null
           id?: string
           instance_name?: string | null
+          last_qr_at?: string | null
+          legacy_config?: Json | null
+          provisioning_mode?: string
           settings_password?: string | null
           system_prompt?: string | null
           tts_mode?: string
           tts_voice_id?: string
           unit_id?: string
           updated_at?: string
+          webhook_configured_at?: string | null
           webhook_secret?: string
           welcome_message?: string | null
         }

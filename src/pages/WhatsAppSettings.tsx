@@ -99,6 +99,7 @@ import { WebhookTab } from "@/components/whatsapp-settings/WebhookTab";
 import { ConversationsTab } from "@/components/whatsapp-settings/ConversationsTab";
 import { DiagnosticoTab } from "@/components/whatsapp-settings/DiagnosticoTab";
 import { SecurityTab } from "@/components/whatsapp-settings/SecurityTab";
+import { ConnectTab } from "@/components/whatsapp-settings/ConnectTab";
 
 // BUG FIX: use env variable instead of hardcoded project ID
 const WEBHOOK_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/whatsapp-webhook`;
@@ -308,6 +309,10 @@ export default function WhatsAppSettings() {
   };
 
   const handleSaveApiSettings = () => {
+    if ((settings as any)?.provisioning_mode === "managed") {
+      toast({ title: "Conexão por QR Code ativa", description: "Esta unidade é conectada pelo QR Code acima; os campos manuais não são usados.", variant: "destructive" });
+      return;
+    }
     const data = { api_url: apiUrl, api_token: apiToken, instance_name: instanceName };
     if (settings?.id) {
       updateSettings.mutate({ id: settings.id, ...data });
@@ -333,8 +338,8 @@ export default function WhatsAppSettings() {
   };
 
   const handleTestConnection = () => {
-    if (!apiUrl || !apiToken || !instanceName) return;
-    testConnection.mutate({ apiUrl, apiToken, instanceName });
+    if (!apiUrl || !apiToken || !instanceName || !selectedUnit?.id) return;
+    testConnection.mutate({ apiUrl, apiToken, instanceName, unitId: selectedUnit.id });
   };
 
   const isConnected = settings?.api_url && settings?.api_token && settings?.instance_name;
@@ -556,6 +561,7 @@ export default function WhatsAppSettings() {
 
           {/* API Configuration Tab */}
           <TabsContent value="api" className="space-y-6">
+            <ConnectTab unitId={selectedUnit?.id} />
             <Card className="border shadow-sm">
               <CardHeader className="pb-4">
                 <div className="flex items-center gap-3">
