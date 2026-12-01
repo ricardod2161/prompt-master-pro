@@ -443,7 +443,7 @@ serve(async (req) => {
     // Get WhatsApp settings for the unit
     const { data: settings, error: settingsError } = await supabase
       .from("whatsapp_settings")
-      .select("api_url, api_token, instance_name")
+      .select("api_url, api_token, instance_name, bot_enabled")
       .eq("unit_id", unitId)
       .maybeSingle();
 
@@ -458,6 +458,14 @@ serve(async (req) => {
         {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         }
+      );
+    }
+
+    if (!settings.bot_enabled) {
+      console.log("WhatsApp disabled for unit:", unitId);
+      return new Response(
+        JSON.stringify({ success: false, error: "WhatsApp desligado nesta unidade", skipped: true }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

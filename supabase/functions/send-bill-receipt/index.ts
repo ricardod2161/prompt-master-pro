@@ -101,13 +101,14 @@ serve(async (req) => {
   // ---- WhatsApp configuration ----
   const { data: settings } = await supabase
     .from("whatsapp_settings")
-    .select("api_url, api_token, instance_name")
+    .select("api_url, api_token, instance_name, bot_enabled")
     .eq("unit_id", payment.unit_id)
     .maybeSingle();
 
   if (!settings?.api_url || !settings?.api_token || !settings?.instance_name) {
     return await fail("WhatsApp não configurado", 409);
   }
+  if (!settings.bot_enabled) return await fail("WhatsApp desligado nesta unidade", 409);
 
   const rawPhone = String(c.customer_phone ?? "").replace(/\D/g, "");
   if (rawPhone.length < 10) return await fail("Telefone inválido", 409);
