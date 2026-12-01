@@ -124,20 +124,35 @@ export function QrConnectCard({ connect }: { connect: Connect }) {
                     />
                   </>
                 ) : (
-                  <>
-                    <p>Esta unidade usa uma conexão manual externa. Ela continua funcionando como antes e pode ser ajustada em <strong>Configuração avançada</strong>.</p>
+                  <p>Esta unidade usa uma conexão manual. Ela continua funcionando como antes e pode ser ajustada em <strong>Configuração avançada</strong>.</p>
+                )}
+                <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                  {connected && status.live && (
+                    <Confirm
+                      trigger={<Button variant="outline" disabled={!!busy} className="w-full sm:w-auto">
+                        {busy === "logout" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Unplug className="h-4 w-4 mr-2" />}
+                        Desconectar
+                      </Button>}
+                      title="Desconectar este número?"
+                      description={<><p>O celular conectado sai do WhatsApp do sistema e o robô para de responder.</p><p>O robô só é desligado depois que o servidor do WhatsApp confirmar a desconexão.</p></>}
+                      action="Desconectar"
+                      onConfirm={logout}
+                    />
+                  )}
+                  {!(connected && status.live) && (
                     <Confirm
                       trigger={<Button variant="outline" disabled={!!busy || !status.configured} className="w-full sm:w-auto">
                         {busy === "switch" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-2" />}
-                        Trocar para QR Code
+                        Conectar outro número
                       </Button>}
-                      title="Trocar para conexão por QR Code?"
-                      description={<><p>Será criada uma conexão nova para esta unidade, e você vai ler um QR Code com o celular do restaurante.</p><p>A conexão manual atual não é apagada nem desconectada, e a configuração dela fica guardada.</p><p>Envios passam a sair pela conexão nova assim que você confirmar.</p></>}
-                      action="Trocar e gerar QR Code"
+                      title="Conectar outro número por QR Code?"
+                      description={<><p>Será criada uma conexão nova para esta unidade, e você vai ler um QR Code com o celular do novo número.</p><p>A configuração anterior fica guardada. O robô liga sozinho quando a conexão nova for confirmada.</p></>}
+                      action="Gerar QR Code"
                       onConfirm={switchToQr}
                     />
-                  </>
-                )}
+                  )}
+                </div>
+                {connected && status.live && <p className="text-xs text-muted-foreground">Para conectar outro número, desconecte primeiro o número atual.</p>}
                 {!status.configured && <p className="text-xs text-muted-foreground">A conexão por QR Code ainda não está disponível no servidor.</p>}
               </div>
             ) : !status.configured ? (

@@ -57,7 +57,26 @@ Deno.serve(async (req) => {
   const evoUrl = (Deno.env.get("EVOLUTION_SERVER_URL") ?? "").replace(/\/+$/, "");
   const evoKey = Deno.env.get("EVOLUTION_SERVER_API_KEY") ?? "";
 
+  let evoHost = "";
+  try { evoHost = evoUrl ? new URL(evoUrl).hostname : ""; } catch { /* not configured */ }
+  const extraHosts = (Deno.env.get("EVOLUTION_ALLOWED_HOSTS") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+
   const deps: PairingDeps = {
+    legacyAllowedHosts: [evoHost, ...extraHosts].filter(Boolean),
+    async evoAt(baseUrl, method, path, token) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        // redirect: "manual" keeps the call on the allowed host.
+        const r = await fetch(`${baseUrl}${path}`, { method, headers: { apikey: token }, signal: ctrl.signal, redirect: "manual" });
+        let parsedBody: unknown = null;
+        try { parsedBody = await r.json(); } catch { /* ignore */ }
+        return { status: r.status, body: parsedBody };
+      } catch (_e) {
+        console.warn("[whatsapp-connect] manual Evolution unreachable");
+        return { status: 599, body: null };
+      } finally { clearTimeout(t); }
+    },
     configured: /^https?:\/\//.test(evoUrl) && evoKey.length > 0,
     supabaseUrl,
     now: () => new Date(),

@@ -14,6 +14,7 @@ export interface PairingStatus {
   qr_expires_in?: number;
   bot_auto_enabled?: boolean;
   adoptable?: boolean;
+  live?: boolean;
   error?: string;
   code?: string;
 }
@@ -49,7 +50,7 @@ export function useWhatsAppConnect(unitId: string | undefined) {
     setError(r.success ? null : r.error ?? "Falha na conexão");
     if (r.qr) { setQr(r.qr); setExpiresAt(Date.now() + (r.qr_expires_in ?? 40) * 1000); }
     if (r.connection_status === "connected" || r.connection_status === "disconnected") { setQr(null); setExpiresAt(null); }
-    if (r.connection_status === "connected" || r.bot_auto_enabled) {
+    if (r.connection_status === "connected" || r.connection_status === "disconnected" || r.bot_auto_enabled) {
       await qc.refetchQueries({ queryKey: ["whatsapp-settings"] });
     }
   }, [qc]);
@@ -81,7 +82,7 @@ export function useWhatsAppConnect(unitId: string | undefined) {
     status, qr, expiresAt, busy, error,
     start: () => run("start"),
     refresh: () => run("refresh"),
-    logout: () => run("logout"),
+    logout: () => run("logout", true),
     adopt: () => run("adopt", true),
     switchToQr: () => run("switch", true),
     reload: () => run("status"),

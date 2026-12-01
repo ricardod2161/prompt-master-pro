@@ -105,3 +105,22 @@ export function extractInstanceToken(body: any): string | null {
 }
 
 export const QR_TTL_SECONDS = 40;
+
+/**
+ * Destination check for a manual (legacy) Evolution URL before the server calls it:
+ * http(s) only, no credentials in the URL, no localhost/private literals, and the host
+ * must be one of the allowed Evolution hosts (our server's host plus an optional allowlist).
+ */
+export function isAllowedEvolutionTarget(apiUrl: unknown, allowedHosts: string[]): boolean {
+  if (typeof apiUrl !== "string" || !apiUrl) return false;
+  let u: URL;
+  try { u = new URL(apiUrl); } catch { return false; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) return false;
+  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
+  if (host.includes(":") || host.startsWith("[")) return false; // IPv6 literals
+  const allowed = allowedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return allowed.includes(host);
+}

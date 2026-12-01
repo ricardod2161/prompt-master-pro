@@ -4,7 +4,7 @@
 import {
   expectedWebhookUrl, extractInstanceToken, extractQr, instanceBelongsToUnit,
   instanceNameForUnit, isLegacy, mapConnectionStatus, normalizeState, phoneFromOwner,
-  QR_TTL_SECONDS, REQUIRED_WEBHOOK_EVENTS, shouldAutoEnableBot, webhookMatches,
+  QR_TTL_SECONDS, REQUIRED_WEBHOOK_EVENTS, isAllowedEvolutionTarget, shouldAutoEnableBot, webhookMatches,
   type EvolutionState,
 } from "./whatsapp-pairing.ts";
 
@@ -23,6 +23,10 @@ export interface PairingDeps {
   supabaseUrl: string;
   configured: boolean;
   now(): Date;
+  /** Hosts a manual (legacy) api_url may point to. Without it, manual connections are never called. */
+  legacyAllowedHosts?: string[];
+  /** Calls a manual Evolution server with that unit's own instance token (server-side only). */
+  evoAt?(baseUrl: string, method: "GET" | "DELETE", path: string, token: string): Promise<EvoResponse>;
 }
 
 export interface PairingResult {
@@ -40,6 +44,8 @@ export interface PairingResult {
     bot_auto_enabled?: boolean;
     /** Legacy unit whose instance is the unit's own deterministic one: may be adopted without re-pairing. */
     adoptable?: boolean;
+    /** Legacy only: state above was read live from the manual instance. */
+    live?: boolean;
     error?: string;
     code?: string;
   };
@@ -125,7 +131,9 @@ export async function runPairingAction(deps: PairingDeps, action: PairingAction,
 
   // Legacy (manual) units: never reprovisioned automatically; only explicit adopt/switch changes them.
   if (isLegacy(settings)) {
-    if (action === "status") return { http: 200, body: base(settings, deps.configured, unitId) };
+    const target = legacyTarget(deps, settings);
+    if (action === "status") return { http: 200, body: await legacyLiveStatus(deps, unitId, settings, target) };
+    if (action === "logout") return legacyLogout(deps, unitId, settings, target, !!opts.confirm);
     if (!deps.configured) {
       return { http: 503, body: { ...base(settings, false, unitId), success: false, code: "NOT_CONFIGURED",
         error: "Conexão por QR Code aguardando configuração do servidor." } };
@@ -136,11 +144,23 @@ export async function runPairingAction(deps: PairingDeps, action: PairingAction,
         return { http: 400, body: { ...base(settings, true, unitId), success: false, code: "CONFIRM_REQUIRED",
           error: "Confirme a troca para continuar." } };
       }
-      // Keep a copy of the manual setup; the old instance is never logged out or deleted.
+      // Never pair a second number while the manual one is still answering.
+      if (target && (await target.state()) === "open") {
+        return { http: 409, body: { ...base(settings, true, unitId), success: false, code: "LEGACY_STILL_OPEN",
+          connection_status: "connected", live: true,
+          error: "O número atual ainda está conectado. Desconecte-o antes de conectar outro número." } };
+      }
+      // Keep a copy of the manual setup (no credentials); the old instance is never deleted.
+      // A new webhook secret stops the old instance's webhook from being accepted for this unit.
       settings = await deps.saveSettings(unitId, {
-        legacy_config: { api_url: settings.api_url, instance_name: settings.instance_name, saved_at: deps.now().toISOString() },
+        legacy_config: {
+          api_url: settings.api_url, instance_name: settings.instance_name,
+          connected_phone: settings.connected_phone ?? null, bot_enabled: !!settings.bot_enabled,
+          saved_at: deps.now().toISOString(),
+        },
         provisioning_mode: "managed", instance_name: instanceNameForUnit(unitId),
-        connection_status: "unknown", bot_auto_enabled_at: null,
+        connection_status: "unknown", bot_auto_enabled_at: null, bot_enabled: false,
+        connected_phone: null, webhook_secret: deps.newWebhookSecret(), webhook_configured_at: null,
       });
       action = "start";
     } else {
@@ -285,4 +305,66 @@ async function finalizeState(deps: PairingDeps, unitId: string, settings: any, n
   }
   const saved = await deps.saveSettings(unitId, fields);
   return { ...base(saved, true, unitId), qr, qr_expires_in: qr ? QR_TTL_SECONDS : undefined, bot_auto_enabled: autoEnabled };
+}
+
+interface LegacyTarget { state(): Promise<EvolutionState>; strictClosed(): Promise<boolean>; owner(): Promise<string | null>; logout(): Promise<void> }
+
+/** Only a manual URL on an allowed Evolution host is ever called, with that unit's own token. */
+function legacyTarget(deps: PairingDeps, settings: any): LegacyTarget | null {
+  if (!deps.evoAt || !deps.legacyAllowedHosts) return null;
+  if (!isAllowedEvolutionTarget(settings?.api_url, deps.legacyAllowedHosts)) return null;
+  const baseUrl = String(settings.api_url).replace(/\/+$/, "");
+  const name = encodeURIComponent(String(settings.instance_name));
+  const token = String(settings.api_token);
+  const call = (m: "GET" | "DELETE", p: string) => deps.evoAt!(baseUrl, m, p, token);
+  return {
+    async state() {
+      const r = await call("GET", `/instance/connectionState/${name}`);
+      if (r.status < 200 || r.status >= 300) return "unknown";
+      return normalizeState(r.body?.instance?.state ?? r.body?.state);
+    },
+    async strictClosed() {
+      const r = await call("GET", `/instance/connectionState/${name}`);
+      if (r.status === 404) return true; // instance no longer exists on that server
+      if (r.status < 200 || r.status >= 300) return false;
+      const raw = r.body?.instance?.state ?? r.body?.state;
+      return raw != null && normalizeState(raw) === "close";
+    },
+    async owner() {
+      const r = await call("GET", `/instance/fetchInstances?instanceName=${name}`);
+      if (r.status < 200 || r.status >= 300) return null;
+      const list = Array.isArray(r.body) ? r.body : [r.body];
+      const inst = list.find((i: any) => (i?.name ?? i?.instance?.instanceName) === settings.instance_name) ?? null;
+      return phoneFromOwner(inst?.ownerJid ?? inst?.instance?.owner ?? inst?.number);
+    },
+    async logout() { await call("DELETE", `/instance/logout/${name}`); },
+  };
+}
+
+/** Read-only: reports the manual instance's real state without writing anything. */
+async function legacyLiveStatus(deps: PairingDeps, unitId: string, settings: any, target: LegacyTarget | null) {
+  const b = base(settings, deps.configured, unitId);
+  if (!target) return { ...b, live: false };
+  const state = await target.state();
+  if (state === "unknown") return { ...b, live: false };
+  const phone = state === "open" ? await target.owner() : null;
+  return { ...b, live: true, connection_status: mapConnectionStatus(state, false), connected_phone: phone ?? b.connected_phone };
+}
+
+async function legacyLogout(deps: PairingDeps, unitId: string, settings: any, target: LegacyTarget | null, confirm: boolean): Promise<PairingResult> {
+  if (!target) {
+    return { http: 409, body: { ...base(settings, deps.configured, unitId), success: false, code: "TARGET_NOT_ALLOWED",
+      error: "Não é possível desconectar esta conexão manual por aqui. Nada foi alterado." } };
+  }
+  if (!confirm) {
+    return { http: 409, body: { ...base(settings, deps.configured, unitId), success: false, code: "CONFIRM_REQUIRED",
+      error: "Confirme a desconexão para continuar." } };
+  }
+  await target.logout();
+  if (!(await target.strictClosed())) {
+    return { http: 502, body: { ...base(settings, deps.configured, unitId), success: false, code: "LOGOUT_UNCONFIRMED",
+      error: "Não foi possível confirmar a desconexão na Evolution. O WhatsApp e o robô foram mantidos como estavam; tente novamente." } };
+  }
+  const saved = await deps.saveSettings(unitId, { connection_status: "disconnected", bot_enabled: false });
+  return { http: 200, body: { ...base(saved, deps.configured, unitId), live: true, connection_status: "disconnected", connected_phone: null } };
 }
