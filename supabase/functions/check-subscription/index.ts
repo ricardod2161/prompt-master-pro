@@ -82,7 +82,16 @@ serve(async (req) => {
 
     // Teste grátis automático de 14 dias (plano Pro) para contas novas sem assinatura
     const TRIAL_DAYS = 14;
-    const createdAtMs = new Date(userData.user.created_at).getTime();
+    // O teste começa quando o primeiro restaurante é aberto (ou na criação da conta, se for mais recente)
+    let createdAtMs = new Date(userData.user.created_at).getTime();
+    const { data: firstUnitRows } = await serviceClient
+      .from("user_units")
+      .select("units(created_at)")
+      .eq("user_id", userId);
+    const unitTimes = (firstUnitRows || [])
+      .map((r: any) => (r.units?.created_at ? new Date(r.units.created_at).getTime() : NaN))
+      .filter((t: number) => !isNaN(t));
+    if (unitTimes.length > 0) createdAtMs = Math.max(createdAtMs, Math.min(...unitTimes));
     const autoTrialEndMs = createdAtMs + TRIAL_DAYS * 24 * 60 * 60 * 1000;
     const autoTrialResponse = () => {
       if (!(Date.now() < autoTrialEndMs)) return null;
