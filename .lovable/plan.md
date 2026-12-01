@@ -1,147 +1,75 @@
-# Arquitetura Multi-Wallet de Créditos de IA
+# Plano: Conectar WhatsApp por QR Code na unidade
 
-Hoje o RestaurantOS (e qualquer sistema futuro) compartilha o mesmo saldo global de créditos do Lovable AI Gateway. Vamos introduzir uma camada de **carteiras isoladas por sistema (system_id)** dentro do próprio banco, sem alterar como o Lovable cobra internamente — o controle passa a ser nosso.
+## Objetivo
+Na tela WhatsApp → Configurações, o gerente clica em **Conectar WhatsApp**, lê um QR Code gerado pela Evolution (servidor do RestaurantOS, sem digitar URL/token), e o sistema confirma a sessão, mostra o número vinculado e só então liga o robô — apenas para pareamentos novos. Unidades já configuradas manualmente continuam como estão.
 
-## 1. Conceito
+## Estado atual verificado
+- `whatsapp_settings` guarda `api_url`, `api_token`, `instance_name`, `bot_enabled`, `webhook_secret` por unidade (único por `unit_id`).
+- `whatsapp-webhook` localiza a unidade por `instance_name` e valida o segredo na URL (`/whatsapp-webhook/<secret>`) ou no header.
+- `test-evolution-connection` recebe URL/token do navegador e usa `getClaims` sem checar unidade.
+- Não há segredos de servidor da Evolution configurados para provisionamento.
+- A tela de configurações tem as abas Conversas, Diagnóstico, Segurança e Webhook.
 
-Cada "sistema" (Restaurante, WhatsApp, Clínica, CRM, Financeiro, etc.) vira uma entidade `ai_system` com:
-- Wallet própria (saldo, usado, limites diário/mensal)
-- Configuração de IA (provedor, modelo padrão, API key opcional)
-- Histórico e logs isolados por RLS
-- Status ativo/bloqueado
-
-Uma requisição de IA **obrigatoriamente** informa `system_id`. Sem isso, é rejeitada.
-
-## 2. Modelo de Dados (novas tabelas)
-
+## Fluxo
 ```text
-ai_systems
-├── id (uuid)
-├── slug (ex: 'restaurant', 'whatsapp', 'clinic')
-├── name, description, icon
-├── unit_id (nullable — sistemas podem ser globais ou por unidade)
-├── status ('active' | 'blocked' | 'suspended')
-├── provider ('lovable' | 'openai' | 'custom')
-├── default_model, api_key_secret_name
-└── created_at, updated_at
-
-ai_system_wallets
-├── id, system_id (unique)
-├── available_credits (numeric)
-├── used_credits (numeric)
-├── monthly_limit, daily_limit (nullable)
-├── last_reset_at, last_used_at
-└── updated_at
-
-ai_system_transactions   (todo débito/crédito)
-├── id, system_id, user_id
-├── type ('debit' | 'credit' | 'refund' | 'monthly_reset' | 'admin_adjust')
-├── amount (numeric, negativo para débito)
-├── model, tokens_input, tokens_output
-├── estimated_cost_usd
-├── response_time_ms
-├── metadata (jsonb)
-└── created_at
-
-ai_system_limits_log     (bloqueios por limite)
+[Conectar WhatsApp] -> whatsapp-connect (start)
+   valida usuário + unidade + papel admin/manager
+   cria/reutiliza instância "ros-<unit_id curto>" (idempotente)
+   configura webhook com segredo da unidade
+   retorna QR (base64) + expira em ~40s
+Tela faz polling a cada 3s -> whatsapp-connect (status)
+   connectionState = open  +  webhook conferido
+   grava número vinculado, status=connected
+   liga bot_enabled somente se provisioning_mode='managed' e primeira conexão
+[Renovar QR] -> whatsapp-connect (refresh)
+[Desconectar] -> whatsapp-connect (logout) -> bot_enabled=false
 ```
 
-RLS: apenas `developer`/`admin` da unidade veem/gerenciam. Debit/credit só via funções `SECURITY DEFINER`.
+## Etapas
+1. Segredos de servidor (pedidos ao usuário, nunca no código): `EVOLUTION_SERVER_URL`, `EVOLUTION_SERVER_API_KEY` (chave global). A função recusa o provisionamento com mensagem clara se faltarem.
+2. Migração nova (sem tocar em migrações antigas) em `whatsapp_settings`:
+   - `provisioning_mode text not null default 'legacy'` (`legacy` | `managed`);
+   - `connection_status text default 'unknown'` (`pending_qr`, `connected`, `disconnected`, `error`);
+   - `connected_phone text`, `connected_at timestamptz`, `webhook_configured_at timestamptz`, `last_qr_at timestamptz`, `bot_auto_enabled_at timestamptz`.
+   - Linhas existentes ficam `legacy`; nenhum valor atual é alterado. Backup privado das linhas antes.
+   - Índice único parcial em `instance_name` (não nulo) para impedir duas unidades com a mesma instância.
+3. Nova função `whatsapp-connect` com ações `start | status | refresh | logout`:
+   - valida JWT com `auth.getUser(token)`, `has_unit_access` e papel admin/manager (ou developer); 401/403 caso contrário; corpo validado com Zod;
+   - **legado**: se a unidade já tem `api_url/api_token` próprios e `provisioning_mode='legacy'`, não cria nada; `status` apenas lê o estado da instância existente e mostra número; botão oferece "migrar para conexão gerenciada" só com confirmação explícita, sem apagar a instância antiga;
+   - **gerenciado**: nome determinístico por unidade; consulta `instance/fetchInstances` antes de `instance/create` (idempotência e reaproveitamento após falha); `webhook/set` com URL contendo o segredo da unidade, eventos `MESSAGES_UPSERT`/`MESSAGES_UPDATE`/`CONNECTION_UPDATE`; QR via `instance/connect`;
+   - grava `api_url`/`api_token` da instância (token por instância retornado pela Evolution; chave global nunca vai ao banco nem ao navegador);
+   - confirmação: `connectionState=open` **e** `webhook/find` igual ao esperado **e** um evento `connection.update`/`open` recebido; só então `connected_phone` e, se `bot_auto_enabled_at` vazio, liga o bot uma vez;
+   - rate limit por unidade com `hit_rate_limit` (ex.: 10 QR/5 min);
+   - logs sem QR, tokens ou telefone completo.
+4. `whatsapp-webhook`: tratar `connection.update` para atualizar `connection_status`/`connected_phone` (com segredo validado) e desligar o bot ao receber `close`/logout. Nada muda no fluxo de mensagens.
+5. Interface:
+   - novo `src/components/whatsapp-settings/ConnectTab.tsx` (ou cartão no topo) com botão, QR, contagem regressiva, "Renovar QR", estado e número vinculado, "Desconectar";
+   - hook `src/hooks/useWhatsAppConnect.ts` (React Query, polling só enquanto `pending_qr`, para ao fechar a aba);
+   - `WhatsAppSettings.tsx`: exibir a aba; campos manuais de URL/token continuam para unidades `legacy`, escondidos em "Avançado" nas `managed`;
+   - `test-evolution-connection`: passar a exigir `unitId` e acesso à unidade (endurecimento pequeno).
+6. Desconexão: `instance/logout` mantém a instância (reconectar gera novo QR na mesma); excluir instância não faz parte deste escopo.
 
-## 3. Camada de Débito (RPC atômico)
+## Permissões
+| Quem | start/refresh/logout | status |
+|---|---|---|
+| admin/manager da unidade | sim | sim |
+| caixa/garçom/cozinha | não (403) | não |
+| outra unidade | não (403) | não |
+| anônimo | 401 | 401 |
+| developer | sim | sim |
 
-Duas funções no Postgres:
+## Testes
+- Unidade QA dedicada ("QA WhatsApp") e o número já salvo em `QA_WHATSAPP_NUMBER`; nenhuma instância existente (`restaurante`, `santo-antonio`, `zintra-restaurante`) é tocada.
+- Automáticos (`npm run test:security`): 401 anônimo, 403 outra unidade e papel sem permissão, idempotência (dois `start` seguidos = uma instância), unidade legacy não é reprovisionada, bot não liga sem webhook confirmado.
+- Manual: gerar QR, ler com o celular QA, ver número na tela, enviar "Oi" e receber resposta; renovar QR expirado; desconectar e confirmar que o bot para; reconectar.
+- Typecheck, build, lint dos arquivos alterados, `npm test`.
+- Limpeza: logout e remoção apenas da instância e da unidade QA.
 
-- `ai_debit_credits(_system_id, _user_id, _amount, _model, _tokens_in, _tokens_out, _response_ms, _metadata)`
-  - Lock da wallet (`FOR UPDATE`)
-  - Valida status = active
-  - Valida limite diário/mensal (SUM das transactions do período)
-  - Se saldo insuficiente → RAISE `INSUFFICIENT_CREDITS`
-  - Atualiza wallet + insere transaction
-- `ai_credit_add(_system_id, _amount, _reason)` para top-ups administrativos
+## Detalhes técnicos
+- Arquivos: `supabase/functions/whatsapp-connect/index.ts` (novo), `supabase/functions/whatsapp-webhook/index.ts`, `supabase/functions/test-evolution-connection/index.ts`, `supabase/config.toml` (entrada da nova função, verify_jwt=false com validação no código), nova migração, `src/components/whatsapp-settings/ConnectTab.tsx`, `src/hooks/useWhatsAppConnect.ts`, `src/pages/WhatsAppSettings.tsx`, testes em `src/test/security/`.
+- Endpoints Evolution v2 usados: `instance/fetchInstances`, `instance/create` (`integration: WHATSAPP-BAILEYS`, `qrcode: true`), `instance/connect/{name}`, `instance/connectionState/{name}`, `webhook/set/{name}`, `webhook/find/{name}`, `instance/logout/{name}`. Confirmar na versão 2.3.7 instalada antes de codificar.
+- Timeout de 15s por chamada externa; erros devolvem status e trecho sanitizado.
 
-Isolamento garantido: função só toca a linha do `system_id` recebido.
-
-## 4. Wrapper de IA (`_shared/ai-wallet.ts`)
-
-Novo helper em `supabase/functions/_shared/`:
-
-```ts
-callAIWithWallet({ systemId, unitId, userId, model, messages })
-  → 1. Lê ai_systems + wallet
-  → 2. Pré-check saldo (estimativa)
-  → 3. Chama Lovable Gateway (ou provider custom se api_key_secret_name)
-  → 4. Após resposta: RPC ai_debit_credits com tokens reais
-  → 5. Retorna resposta + metadados de billing
-```
-
-Todas as edge functions de IA (`whatsapp-webhook`, `generate-prompt`, `marketing-*`, futuras) passarão por este wrapper. **Nenhuma** chamada direta ao gateway sem `systemId`.
-
-O `ai-with-fallback.ts` atual (Lovable→OpenAI) é preservado e envolvido pelo novo wrapper.
-
-## 5. Seed inicial de sistemas
-
-Já cadastrados na migração:
-- `restaurant` — módulo de pedidos/menu
-- `whatsapp` — bot conversacional
-- `marketing` — geração de imagens
-- Placeholders inativos: `clinic`, `crm`, `financial`, `realestate`, `legal`, `inventory`, `support`
-
-Cada um recebe wallet inicial com saldo configurável (default 0, admin recarrega).
-
-## 6. Painel Administrativo (`/admin` → nova aba "Carteiras IA")
-
-Componente `AISystemsWalletPanel.tsx`:
-
-- Grid de cards por sistema com: saldo, usado hoje/mês, último uso, modelo mais usado, custo estimado USD
-- Ações por sistema: **Adicionar créditos**, **Remover**, **Bloquear/Desbloquear**, **Editar limites**, **Configurar provider/API key**
-- Drawer com histórico de transações (tabela paginada)
-- Gráfico de consumo diário (últimos 30 dias) por sistema
-- Filtros: período, sistema, modelo
-
-Substitui/estende o `AIMetricsPanel` atual (mantém as métricas, adiciona a dimensão wallet).
-
-## 7. Migração dos consumidores atuais
-
-Refatorar (mantendo comportamento):
-- `supabase/functions/whatsapp-webhook/index.ts` → passa `systemId: 'whatsapp'`
-- `supabase/functions/generate-prompt/index.ts` → `systemId: 'whatsapp'` (é prompt do bot)
-- `supabase/functions/generate-marketing-image/*` → `systemId: 'marketing'`
-- Qualquer outra chamada ao gateway → recebe systemId apropriado
-
-Erro `INSUFFICIENT_CREDITS` propaga como resposta amigável (WhatsApp responde "sistema temporariamente indisponível", painel mostra alerta).
-
-## 8. Segurança / RLS
-
-- `ai_systems`, `ai_system_wallets`, `ai_system_transactions`: SELECT apenas para admin/developer com `has_unit_access`
-- INSERT/UPDATE/DELETE: bloqueado para roles normais; só via RPC SECURITY DEFINER
-- API keys custom: nunca em coluna texto — armazenadas como secret do Supabase, tabela guarda só o `secret_name`
-- Logs de admin (`admin_logs`) registram toda alteração de saldo/bloqueio
-
-## 9. Validação
-
-- Teste manual: consumir no WhatsApp e conferir que só a wallet `whatsapp` mexeu
-- Teste manual: bloquear `marketing` e tentar gerar imagem → erro controlado
-- Query de conferência: SUM(transactions) por system_id == wallet.used_credits
-- Confirmar que `restaurant` permanece intacto após execução de whatsapp/marketing
-
-## 10. Escopo desta entrega
-
-**Incluído:**
-1. Migração completa (tabelas, funções, RLS, seed)
-2. Wrapper `_shared/ai-wallet.ts`
-3. Refatoração das 3 edge functions ativas de IA
-4. Painel admin (`AISystemsWalletPanel`) com todas as ações listadas
-5. Hook `useAISystems` no frontend
-6. Documentação inline do fluxo para adicionar novo sistema
-
-**Não incluído (fica pronto para expansão):**
-- Integração real com billing externo (Stripe) para compra de créditos — botão fica com placeholder de RPC `ai_credit_add`
-- Sistemas placeholders (clínica, jurídico, etc.) entram inativos, sem UI dedicada
-
-## Riscos
-
-- Refatorar `whatsapp-webhook` (3400+ linhas) é sensível — faremos alteração cirúrgica **apenas** no ponto de chamada ao gateway, sem mexer na lógica do bot
-- Cobrança pós-resposta: se o Postgres cair entre a chamada de IA e o débito, o crédito não é debitado (aceitável; log fica na `ai_provider_logs`)
-
-Aguardando aprovação para executar.
+## Pendências do usuário
+- Fornecer URL do servidor Evolution e a chave global (em Segredos do projeto).
+- Confirmar a criação da unidade QA.
