@@ -100,6 +100,7 @@ import { ConversationsTab } from "@/components/whatsapp-settings/ConversationsTa
 import { DiagnosticoTab } from "@/components/whatsapp-settings/DiagnosticoTab";
 import { SecurityTab } from "@/components/whatsapp-settings/SecurityTab";
 import { QrConnectCard } from "@/components/whatsapp-settings/QrConnectCard";
+import { useWhatsAppConnect } from "@/hooks/useWhatsAppConnect";
 
 // BUG FIX: use env variable instead of hardcoded project ID
 const WEBHOOK_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/whatsapp-webhook`;
@@ -109,6 +110,9 @@ const MAX_RETRY_COUNT = 3;
 export default function WhatsAppSettings() {
   const navigate = useNavigate();
   const { selectedUnit } = useUnit();
+  const connect = useWhatsAppConnect(selectedUnit?.id);
+  // Manual Evolution fields only for users the connect function authorized (admin/manager/developer).
+  const canAdvanced = !!connect.status?.mode;
   const { toast } = useToast();
   const { data: settings, isLoading } = useWhatsAppSettings();
   const { data: conversations, isLoading: loadingConversations, refetch: refetchConversations } = useWhatsAppConversations();
@@ -530,12 +534,14 @@ export default function WhatsAppSettings() {
           </Card>
         </div>
 
+        {selectedUnit && <QrConnectCard connect={connect} />}
+
         {/* Tabs */}
-        <Tabs defaultValue="api" className="space-y-6">
+        <Tabs defaultValue="bot" className="space-y-6">
           <TabsList className="grid w-full grid-cols-3 md:grid-cols-6 h-auto p-1 bg-muted/50">
             <TabsTrigger value="api" className="flex items-center gap-2 py-3 data-[state=active]:bg-background data-[state=active]:shadow-sm">
               <Settings className="h-4 w-4" />
-              <span className="hidden sm:inline">API</span>
+              <span className="hidden sm:inline">Avançado</span>
             </TabsTrigger>
             <TabsTrigger value="bot" className="flex items-center gap-2 py-3 data-[state=active]:bg-background data-[state=active]:shadow-sm">
               <Bot className="h-4 w-4" />
@@ -562,7 +568,17 @@ export default function WhatsAppSettings() {
 
           {/* API Configuration Tab */}
           <TabsContent value="api" className="space-y-6">
-            {selectedUnit && <QrConnectCard unitId={selectedUnit.id} />}
+            {!canAdvanced ? (
+              <Card className="border shadow-sm" data-testid="advanced-locked">
+                <CardContent className="p-6 text-sm text-muted-foreground flex gap-2">
+                  <Lock className="h-4 w-4 mt-0.5 shrink-0" />
+                  A configuração avançada fica disponível somente para o administrador ou gerente da unidade.
+                </CardContent>
+              </Card>
+            ) : (<>
+            <p className="text-sm text-muted-foreground rounded-xl border border-dashed p-4">
+              Configuração avançada, para conexões manuais externas. Para conectar normalmente, use o botão <strong>Conectar WhatsApp</strong> no topo da página.
+            </p>
             <Card className="border shadow-sm">
               <CardHeader className="pb-4">
                 <div className="flex items-center gap-3">
@@ -697,6 +713,7 @@ export default function WhatsAppSettings() {
                 </a>
               </CardContent>
             </Card>
+            </>)}
           </TabsContent>
 
           {/* Bot Configuration Tab */}
@@ -958,7 +975,11 @@ export default function WhatsAppSettings() {
 
           {/* Webhook Tab */}
           <TabsContent value="webhook" className="space-y-6">
-            <WebhookTab webhookUrl={WEBHOOK_URL} copied={copied} onCopy={handleCopyWebhook} webhookSecret={settings?.webhook_secret ?? null} />
+            {canAdvanced ? (
+              <WebhookTab webhookUrl={WEBHOOK_URL} copied={copied} onCopy={handleCopyWebhook} webhookSecret={settings?.webhook_secret ?? null} />
+            ) : (
+              <p className="text-sm text-muted-foreground rounded-xl border border-dashed p-4">Disponível somente para o administrador ou gerente da unidade.</p>
+            )}
           </TabsContent>
 
           {/* Audio Diagnostic Tab */}

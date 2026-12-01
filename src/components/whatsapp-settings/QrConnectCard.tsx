@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, QrCode, RefreshCw, Smartphone, Unplug, Bot, Settings2 } from "lucide-react";
-import { useWhatsAppConnect } from "@/hooks/useWhatsAppConnect";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Loader2, QrCode, RefreshCw, Smartphone, Unplug, Bot, Settings2, ShieldCheck, ArrowRightLeft, Lock } from "lucide-react";
+import type { useWhatsAppConnect } from "@/hooks/useWhatsAppConnect";
+
+type Connect = ReturnType<typeof useWhatsAppConnect>;
 
 const STATUS_LABEL: Record<string, { text: string; className: string }> = {
   connected: { text: "Conectado", className: "bg-green-600 text-white" },
@@ -22,8 +28,28 @@ function formatPhone(p: string | null) {
   return `+${d}`;
 }
 
-export function QrConnectCard({ unitId }: { unitId: string }) {
-  const { status, qr, expiresAt, busy, error, start, refresh, logout } = useWhatsAppConnect(unitId);
+function Confirm({ trigger, title, description, action, onConfirm }: {
+  trigger: ReactNode; title: string; description: ReactNode; action: string; onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription asChild><div className="space-y-2 text-sm text-muted-foreground">{description}</div></AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>{action}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+export function QrConnectCard({ connect }: { connect: Connect }) {
+  const { status, qr, expiresAt, busy, error, start, refresh, logout, adopt, switchToQr, reload } = connect;
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -34,26 +60,37 @@ export function QrConnectCard({ unitId }: { unitId: string }) {
 
   const secondsLeft = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
   const expired = !!qr && secondsLeft === 0;
+  const forbidden = status?.code === "FORBIDDEN" && !status.mode;
   const conn = STATUS_LABEL[status?.connection_status ?? "unknown"] ?? STATUS_LABEL.unknown;
   const connected = status?.connection_status === "connected";
+  const managed = status?.mode === "managed";
 
   return (
-    <Card className="border shadow-sm" data-testid="qr-connect-card">
+    <Card className="border-2 border-green-600/20 shadow-md" data-testid="qr-connect-card">
       <CardHeader className="pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-green-600/10 rounded-lg"><QrCode className="h-5 w-5 text-green-600" /></div>
-          <div>
-            <CardTitle>Conectar WhatsApp por QR Code</CardTitle>
-            <CardDescription>Leia o código com o WhatsApp do restaurante, sem digitar endereço ou chave.</CardDescription>
+        <div className="flex items-start gap-3">
+          <div className="p-2 bg-green-600/10 rounded-lg shrink-0"><QrCode className="h-5 w-5 text-green-600" /></div>
+          <div className="min-w-0">
+            <CardTitle className="text-lg">Conexão do WhatsApp</CardTitle>
+            <CardDescription>Conecte o WhatsApp do restaurante lendo um QR Code. O sistema configura tudo sozinho.</CardDescription>
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
-        {!status ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Verificando…</div>
+        {!status && !error ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Verificando a conexão…</div>
+        ) : !status || forbidden ? (
+          <div className="rounded-xl border border-dashed p-4 text-sm space-y-3" role="alert" data-testid="connect-unavailable">
+            <p className="flex gap-2">{forbidden ? <Lock className="h-4 w-4 mt-0.5 shrink-0" /> : null}{error ?? status?.error ?? "Não foi possível verificar a conexão."}</p>
+            {!forbidden && (
+              <Button variant="outline" size="sm" onClick={reload} disabled={!!busy}>
+                <RefreshCw className="h-4 w-4 mr-2" /> Tentar novamente
+              </Button>
+            )}
+          </div>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
               <div className="rounded-xl border p-4 space-y-1">
                 <p className="text-xs text-muted-foreground flex items-center gap-1"><Smartphone className="h-3.5 w-3.5" /> WhatsApp</p>
                 <Badge className={conn.className} data-testid="whatsapp-status">{conn.text}</Badge>
@@ -68,10 +105,41 @@ export function QrConnectCard({ unitId }: { unitId: string }) {
               </div>
             </div>
 
+            {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+
             {status.mode === "legacy" ? (
-              <p className="text-sm text-muted-foreground rounded-xl border border-dashed p-4">
-                Esta unidade usa uma conexão configurada manualmente. Ela continua funcionando como antes; use os campos abaixo para ajustá-la.
-              </p>
+              <div className="rounded-xl border border-dashed p-4 text-sm space-y-3" data-testid="legacy-connection">
+                {status.adoptable ? (
+                  <>
+                    <p>Esta unidade já está conectada com a instância própria do sistema, cadastrada manualmente. Você pode passar a gerenciá-la por aqui, sem desconectar o celular.</p>
+                    <Confirm
+                      trigger={<Button disabled={!!busy || !status.configured} className="bg-green-600 hover:bg-green-700 w-full sm:w-auto">
+                        {busy === "adopt" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ShieldCheck className="h-4 w-4 mr-2" />}
+                        Gerenciar por QR Code
+                      </Button>}
+                      title="Gerenciar esta conexão por QR Code?"
+                      description={<><p>A conexão atual continua funcionando: o celular não é desconectado e nada é recriado.</p><p>A configuração manual fica guardada. Depois, reconectar e desconectar passam a ser feitos aqui.</p></>}
+                      action="Gerenciar por QR Code"
+                      onConfirm={adopt}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <p>Esta unidade usa uma conexão manual externa. Ela continua funcionando como antes e pode ser ajustada em <strong>Configuração avançada</strong>.</p>
+                    <Confirm
+                      trigger={<Button variant="outline" disabled={!!busy || !status.configured} className="w-full sm:w-auto">
+                        {busy === "switch" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-2" />}
+                        Trocar para QR Code
+                      </Button>}
+                      title="Trocar para conexão por QR Code?"
+                      description={<><p>Será criada uma conexão nova para esta unidade, e você vai ler um QR Code com o celular do restaurante.</p><p>A conexão manual atual não é apagada nem desconectada, e a configuração dela fica guardada.</p><p>Envios passam a sair pela conexão nova assim que você confirmar.</p></>}
+                      action="Trocar e gerar QR Code"
+                      onConfirm={switchToQr}
+                    />
+                  </>
+                )}
+                {!status.configured && <p className="text-xs text-muted-foreground">A conexão por QR Code ainda não está disponível no servidor.</p>}
+              </div>
             ) : !status.configured ? (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm flex gap-2" data-testid="pairing-not-configured">
                 <Settings2 className="h-4 w-4 mt-0.5 text-amber-600 shrink-0" />
@@ -82,32 +150,42 @@ export function QrConnectCard({ unitId }: { unitId: string }) {
                 {qr && !connected && (
                   <div className="flex flex-col items-center gap-3">
                     <div className={`rounded-2xl border bg-white p-3 ${expired ? "opacity-30" : ""}`}>
-                      <img src={qr} alt="QR Code para conectar o WhatsApp" className="h-56 w-56" />
+                      <img src={qr} alt="QR Code para conectar o WhatsApp" className="h-56 w-56 max-w-full" />
                     </div>
-                    <p className="text-sm text-muted-foreground text-center">
-                      {expired ? "O código expirou. Gere um novo." : `No celular: WhatsApp → Aparelhos conectados → Conectar aparelho. Expira em ${secondsLeft}s.`}
+                    <p className="text-sm font-medium text-center" aria-live="polite">
+                      {expired ? "O código expirou. Gere um novo." : `Expira em ${secondsLeft}s`}
                     </p>
+                    <ol className="text-sm text-muted-foreground list-decimal pl-5 space-y-1 max-w-md">
+                      <li>Abra esta tela em um computador ou outro aparelho. O QR precisa ser lido pelo celular do restaurante, então ele não pode estar na mesma tela.</li>
+                      <li>No celular: WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong>.</li>
+                      <li>Aponte a câmera para o código. A tela atualiza sozinha quando conectar.</li>
+                    </ol>
                   </div>
                 )}
-                {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col sm:flex-row flex-wrap gap-2">
                   {!connected && !qr && (
-                    <Button onClick={start} disabled={!!busy} className="bg-green-600 hover:bg-green-700">
+                    <Button onClick={start} disabled={!!busy} className="bg-green-600 hover:bg-green-700 w-full sm:w-auto">
                       {busy === "start" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <QrCode className="h-4 w-4 mr-2" />}
-                      Conectar WhatsApp
+                      {managed && status.connection_status === "disconnected" ? "Reconectar WhatsApp" : "Conectar WhatsApp"}
                     </Button>
                   )}
                   {!connected && qr && (
-                    <Button variant="outline" onClick={refresh} disabled={!!busy}>
+                    <Button variant="outline" onClick={refresh} disabled={!!busy} className="w-full sm:w-auto">
                       {busy === "refresh" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
                       Gerar novo QR Code
                     </Button>
                   )}
-                  {status.mode === "managed" && (connected || status.connection_status === "connecting") && (
-                    <Button variant="outline" onClick={logout} disabled={!!busy}>
-                      {busy === "logout" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Unplug className="h-4 w-4 mr-2" />}
-                      Desconectar
-                    </Button>
+                  {managed && (connected || status.connection_status === "connecting") && (
+                    <Confirm
+                      trigger={<Button variant="outline" disabled={!!busy} className="w-full sm:w-auto">
+                        {busy === "logout" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Unplug className="h-4 w-4 mr-2" />}
+                        Desconectar
+                      </Button>}
+                      title="Desconectar o WhatsApp?"
+                      description={<p>O celular sai da conexão e o robô para de responder. Para voltar, clique em Reconectar e leia um novo QR Code.</p>}
+                      action="Desconectar"
+                      onConfirm={logout}
+                    />
                   )}
                 </div>
               </>

@@ -4,7 +4,8 @@ import { z } from "npm:zod@3";
 import { runPairingAction, type PairingDeps } from "../_shared/whatsapp-pairing-flow.ts";
 
 const Body = z.object({
-  action: z.enum(["status", "start", "refresh", "logout"]),
+  action: z.enum(["status", "start", "refresh", "logout", "adopt", "switch"]),
+  confirm: z.boolean().optional(),
   unitId: z.string().uuid(),
 });
 
@@ -25,7 +26,7 @@ Deno.serve(async (req) => {
   try { raw = await req.json(); } catch { return json(400, { success: false, error: "JSON inválido" }); }
   const parsed = Body.safeParse(raw);
   if (!parsed.success) return json(400, { success: false, error: parsed.error.flatten().fieldErrors });
-  const { action, unitId } = parsed.data;
+  const { action, unitId, confirm } = parsed.data;
 
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return json(401, { success: false, error: "Não autorizado" });
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
     admin.from("user_roles").select("role").eq("user_id", userId),
   ]);
   const isAdmin = (roles ?? []).some((r: { role: string }) => r.role === "admin" || r.role === "manager");
-  if (!isDev && !(hasAccess && isAdmin)) return json(403, { success: false, error: "Sem permissão nesta unidade" });
+  if (!isDev && !(hasAccess && isAdmin)) return json(403, { success: false, code: "FORBIDDEN", error: "Somente o administrador ou gerente da unidade pode gerenciar o WhatsApp." });
 
   if (action !== "status") {
     const { data: allowed } = await admin.rpc("hit_rate_limit", {
@@ -106,7 +107,7 @@ Deno.serve(async (req) => {
   };
 
   try {
-    const result = await runPairingAction(deps, action, unitId);
+    const result = await runPairingAction(deps, action, unitId, { confirm });
     console.log(`[whatsapp-connect] action=${action} http=${result.http} status=${result.body.connection_status}`);
     return json(result.http, result.body);
   } catch (e) {

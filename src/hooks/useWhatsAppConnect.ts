@@ -13,14 +13,15 @@ export interface PairingStatus {
   qr?: string | null;
   qr_expires_in?: number;
   bot_auto_enabled?: boolean;
+  adoptable?: boolean;
   error?: string;
   code?: string;
 }
 
-type Action = "status" | "start" | "refresh" | "logout";
+type Action = "status" | "start" | "refresh" | "logout" | "adopt" | "switch";
 
-async function call(action: Action, unitId: string): Promise<PairingStatus> {
-  const { data, error } = await supabase.functions.invoke("whatsapp-connect", { body: { action, unitId } });
+async function call(action: Action, unitId: string, confirm?: boolean): Promise<PairingStatus> {
+  const { data, error } = await supabase.functions.invoke("whatsapp-connect", { body: { action, unitId, confirm } });
   if (data) return data as PairingStatus;
   // Non-2xx: the body still carries a safe, user-facing message.
   const ctx = (error as { context?: Response } | null)?.context;
@@ -43,7 +44,8 @@ export function useWhatsAppConnect(unitId: string | undefined) {
 
   const apply = useCallback(async (r: PairingStatus, forUnit: string) => {
     if (unitRef.current !== forUnit) return; // ignore answers for a previously selected unit
-    setStatus(r);
+    // Keep the last known state when a call fails without one (e.g. 403/429/network).
+    setStatus((prev) => (r.mode ? r : prev ?? r));
     setError(r.success ? null : r.error ?? "Falha na conexão");
     if (r.qr) { setQr(r.qr); setExpiresAt(Date.now() + (r.qr_expires_in ?? 40) * 1000); }
     if (r.connection_status === "connected" || r.connection_status === "disconnected") { setQr(null); setExpiresAt(null); }
@@ -52,10 +54,10 @@ export function useWhatsAppConnect(unitId: string | undefined) {
     }
   }, [qc]);
 
-  const run = useCallback(async (action: Action) => {
+  const run = useCallback(async (action: Action, confirm?: boolean) => {
     if (!unitId) return;
     setBusy(action);
-    try { await apply(await call(action, unitId), unitId); }
+    try { await apply(await call(action, unitId, confirm), unitId); }
     catch (e) { setError(e instanceof Error ? e.message : "Falha"); }
     finally { setBusy(null); }
   }, [unitId, apply]);
@@ -80,6 +82,8 @@ export function useWhatsAppConnect(unitId: string | undefined) {
     start: () => run("start"),
     refresh: () => run("refresh"),
     logout: () => run("logout"),
+    adopt: () => run("adopt", true),
+    switchToQr: () => run("switch", true),
     reload: () => run("status"),
   };
 }

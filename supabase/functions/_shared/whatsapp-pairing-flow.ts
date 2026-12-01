@@ -8,7 +8,7 @@ import {
   type EvolutionState,
 } from "./whatsapp-pairing.ts";
 
-export type PairingAction = "status" | "start" | "refresh" | "logout";
+export type PairingAction = "status" | "start" | "refresh" | "logout" | "adopt" | "switch";
 
 export interface EvoResponse { status: number; body: any }
 export interface PairingDeps {
@@ -38,13 +38,16 @@ export interface PairingResult {
     qr?: string | null;
     qr_expires_in?: number;
     bot_auto_enabled?: boolean;
+    /** Legacy unit whose instance is the unit's own deterministic one: may be adopted without re-pairing. */
+    adoptable?: boolean;
     error?: string;
     code?: string;
   };
 }
 
-function base(settings: any, configured: boolean) {
+function base(settings: any, configured: boolean, unitId?: string) {
   return {
+    adoptable: !!(unitId && isLegacy(settings) && instanceBelongsToUnit(unitId, settings?.instance_name)),
     success: true,
     mode: (settings ? (isLegacy(settings) ? "legacy" : (settings.provisioning_mode === "managed" ? "managed" : "none")) : "none") as "legacy" | "managed" | "none",
     configured,
@@ -115,16 +118,39 @@ async function ensureInstance(deps: PairingDeps, unitId: string, name: string): 
   return { token, qr: extractQr(created.body).base64 };
 }
 
-export async function runPairingAction(deps: PairingDeps, action: PairingAction, unitId: string): Promise<PairingResult> {
+export interface PairingOptions { confirm?: boolean }
+
+export async function runPairingAction(deps: PairingDeps, action: PairingAction, unitId: string, opts: PairingOptions = {}): Promise<PairingResult> {
   let settings = await deps.getSettings(unitId);
 
-  // Legacy (manual) units: never reprovisioned; status is read-only from stored data.
+  // Legacy (manual) units: never reprovisioned automatically; only explicit adopt/switch changes them.
   if (isLegacy(settings)) {
-    if (action !== "status") {
-      return { http: 409, body: { ...base(settings, deps.configured), success: false, code: "LEGACY_UNIT",
+    if (action === "status") return { http: 200, body: base(settings, deps.configured, unitId) };
+    if (!deps.configured) {
+      return { http: 503, body: { ...base(settings, false, unitId), success: false, code: "NOT_CONFIGURED",
+        error: "Conexão por QR Code aguardando configuração do servidor." } };
+    }
+    if (action === "adopt") return adoptLegacy(deps, unitId, settings, !!opts.confirm);
+    if (action === "switch") {
+      if (!opts.confirm) {
+        return { http: 400, body: { ...base(settings, true, unitId), success: false, code: "CONFIRM_REQUIRED",
+          error: "Confirme a troca para continuar." } };
+      }
+      // Keep a copy of the manual setup; the old instance is never logged out or deleted.
+      settings = await deps.saveSettings(unitId, {
+        legacy_config: { api_url: settings.api_url, instance_name: settings.instance_name, saved_at: deps.now().toISOString() },
+        provisioning_mode: "managed", instance_name: instanceNameForUnit(unitId),
+        connection_status: "unknown", bot_auto_enabled_at: null,
+      });
+      action = "start";
+    } else {
+      return { http: 409, body: { ...base(settings, deps.configured, unitId), success: false, code: "LEGACY_UNIT",
         error: "Esta unidade usa uma conexão configurada manualmente. Ela foi mantida sem alterações." } };
     }
-    return { http: 200, body: base(settings, deps.configured) };
+  }
+  if (action === "adopt" || action === "switch") {
+    return { http: 409, body: { ...base(settings, deps.configured, unitId), success: false, code: "NOT_LEGACY",
+      error: "Esta unidade já usa a conexão por QR Code." } };
   }
 
   if (!deps.configured) {
@@ -204,6 +230,44 @@ export async function runPairingAction(deps: PairingDeps, action: PairingAction,
   return { http: 200, body };
 }
 
+/**
+ * Adopts a manual unit into QR mode only when its instance is unequivocally the unit's own:
+ * the deterministic name AND the instance exists on our Evolution server. No logout, no create.
+ */
+async function adoptLegacy(deps: PairingDeps, unitId: string, settings: any, confirm: boolean): Promise<PairingResult> {
+  const name = instanceNameForUnit(unitId);
+  if (settings.instance_name !== name) {
+    return { http: 409, body: { ...base(settings, true, unitId), success: false, code: "NOT_OWNED",
+      error: "A instância desta unidade é externa. Use \"Trocar para QR Code\" se quiser mudar." } };
+  }
+  if (!confirm) {
+    return { http: 400, body: { ...base(settings, true, unitId), success: false, code: "CONFIRM_REQUIRED",
+      error: "Confirme para continuar." } };
+  }
+  const list = await deps.evo("GET", `/instance/fetchInstances?instanceName=${encodeURIComponent(name)}`, null, "global");
+  const arr = list.status < 400 ? (Array.isArray(list.body) ? list.body : [list.body]) : [];
+  const inst = arr.find((i: any) => (i?.name ?? i?.instance?.instanceName) === name);
+  const token = inst ? extractInstanceToken(inst) : null;
+  if (!token) {
+    return { http: 409, body: { ...base(settings, true, unitId), success: false, code: "NOT_OWNED",
+      error: "Não encontramos essa instância no servidor do sistema. Nada foi alterado." } };
+  }
+  await deps.saveCredential(unitId, name, token);
+  let s = await deps.saveSettings(unitId, {
+    legacy_config: { api_url: settings.api_url, instance_name: settings.instance_name, saved_at: deps.now().toISOString() },
+    provisioning_mode: "managed",
+    // Already in use: never switch the robot on by itself after adoption.
+    bot_auto_enabled_at: settings.bot_auto_enabled_at ?? deps.now().toISOString(),
+  });
+  if (!s.webhook_secret || String(s.webhook_secret).length < 32) {
+    s = await deps.saveSettings(unitId, { webhook_secret: deps.newWebhookSecret() });
+  }
+  const webhookOk = await ensureWebhook(deps, name, s.webhook_secret);
+  s = await deps.saveSettings(unitId, { webhook_configured_at: webhookOk ? deps.now().toISOString() : null });
+  const state = await readState(deps, name, token);
+  return { http: 200, body: await finalizeState(deps, unitId, s, name, state, null) };
+}
+
 async function finalizeState(deps: PairingDeps, unitId: string, settings: any, name: string, state: EvolutionState, qr: string | null) {
   const webhookOk = !!settings.webhook_configured_at;
   const fields: Record<string, unknown> = { connection_status: mapConnectionStatus(state, !!qr) };
@@ -220,5 +284,5 @@ async function finalizeState(deps: PairingDeps, unitId: string, settings: any, n
     }
   }
   const saved = await deps.saveSettings(unitId, fields);
-  return { ...base(saved, true), qr, qr_expires_in: qr ? QR_TTL_SECONDS : undefined, bot_auto_enabled: autoEnabled };
+  return { ...base(saved, true, unitId), qr, qr_expires_in: qr ? QR_TTL_SECONDS : undefined, bot_auto_enabled: autoEnabled };
 }

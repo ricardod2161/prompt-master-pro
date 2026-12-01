@@ -6,4 +6,5 @@
 - Units with their own `api_url`/`api_token` and `provisioning_mode='legacy'` are never reprovisioned. Why: preserve existing working connections.
 - Send paths call `hydrateManagedCredentials` after loading `whatsapp_settings`. Why: managed units have no URL/token in the settings row.
 - The robot is auto-enabled once (`bot_auto_enabled_at`) only after session open AND webhook verified. Why: never answer customers through an unverified webhook.
-- `legacy_config`/`connection_event_at` columns exist but the current pairing flow does not migrate legacy units; why: a legacy-to-QR migration needs an explicit user confirmation flow first.
+- Legacy units change mode only via explicit, confirmed `adopt` (own `ros-<unit>` instance that exists on our Evolution server; no logout/create, bot left as is) or `switch` (new managed instance; old instance never touched); both save `legacy_config` first. Why: never break or hijack a working production connection.
+- The connect card sits above the tabs on WhatsApp settings; manual URL/token/webhook live in the "Avançado"/Webhook tabs, shown only when `whatsapp-connect` authorized the user. Why: customers should pair by QR, not by manual fields.
