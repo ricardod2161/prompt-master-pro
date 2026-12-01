@@ -80,12 +80,28 @@ serve(async (req) => {
       });
     }
 
+    // Teste grátis automático de 14 dias (plano Pro) para contas novas sem assinatura
+    const TRIAL_DAYS = 14;
+    const createdAtMs = new Date(userData.user.created_at).getTime();
+    const autoTrialEndMs = createdAtMs + TRIAL_DAYS * 24 * 60 * 60 * 1000;
+    const autoTrialResponse = () => {
+      if (!(Date.now() < autoTrialEndMs)) return null;
+      const end = new Date(autoTrialEndMs).toISOString();
+      logStep("Automatic free trial active", { trialEnd: end });
+      return new Response(JSON.stringify({
+        subscribed: true, tier: "pro", productId: null, subscriptionEnd: end,
+        status: "trialing", isTrialing: true, trialEnd: end, isAutoTrial: true,
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 });
+    };
+
     logStep("No override found, checking Stripe");
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
     const customers = await stripe.customers.list({ email: userEmail, limit: 1 });
     
     if (customers.data.length === 0) {
       logStep("No Stripe customer found");
+      const trialRes = autoTrialResponse();
+      if (trialRes) return trialRes;
       return new Response(JSON.stringify({ 
         subscribed: false,
         tier: null,
@@ -148,6 +164,8 @@ serve(async (req) => {
       });
     } else {
       logStep("No valid subscription found");
+      const trialRes = autoTrialResponse();
+      if (trialRes) return trialRes;
     }
 
     return new Response(JSON.stringify({
