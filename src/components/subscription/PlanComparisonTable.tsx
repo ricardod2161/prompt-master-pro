@@ -19,9 +19,9 @@ const COMPARISON_ROWS: {
   { label: "Módulo Delivery", starter: false, pro: true, enterprise: true },
   { label: "Integração WhatsApp", starter: false, pro: true, enterprise: true },
   { label: "Relatórios avançados", starter: false, pro: true, enterprise: true },
-  { label: "API personalizada", starter: false, pro: false, enterprise: true },
-  { label: "Número de unidades", starter: "1", pro: "Até 3", enterprise: "Ilimitadas" },
-  { label: "Suporte", starter: "Email", pro: "Prioritário", enterprise: "24/7 + Gerente" },
+  { label: "Número de unidades", starter: "1", pro: "1", enterprise: "Até 5 (+R$ 79/unidade extra)" },
+  { label: "Implantação", starter: "Guiada passo a passo", pro: "Assistida", enterprise: "Assistida em todas as unidades" },
+  { label: "Suporte", starter: "24h, 1ª resposta imediata + humano em horário comercial", pro: "24h, 1ª resposta imediata + humano em horário comercial", enterprise: "24h com prioridade na fila + humano em horário comercial" },
 ];
 
 export function PlanComparisonTable({ currentTier = null, isTrialing = false }: PlanComparisonTableProps) {

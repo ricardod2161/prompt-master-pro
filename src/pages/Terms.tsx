@@ -59,9 +59,9 @@ export default function Terms() {
             Oferecemos diferentes planos de assinatura:
           </p>
           <ul>
-            <li><strong>Starter (R$ 100/mês):</strong> PDV completo, Cardápio Digital, KDS básico, 1 unidade, suporte por e-mail</li>
-            <li><strong>Pro (R$ 150/mês):</strong> tudo do Starter, mais Módulo Delivery, Relatórios avançados, Integração WhatsApp, até 3 unidades, suporte prioritário</li>
-            <li><strong>Enterprise (R$ 200/mês):</strong> tudo do Pro, mais unidades ilimitadas e API</li>
+            <li><strong>Starter (R$ 99/mês):</strong> mesas, comandas e QR na mesa, PDV, caixa e KDS (cozinha), Cardápio Digital, estoque básico, 1 unidade, implantação guiada passo a passo e suporte 24h com primeira resposta imediata + atendimento humano em horário comercial</li>
+            <li><strong>Pro (R$ 199/mês):</strong> tudo do Starter, mais delivery próprio, WhatsApp com IA (pedido e atendimento), relatórios avançados, estoque com ficha técnica, 1 unidade, implantação assistida e suporte 24h com primeira resposta imediata + atendimento humano em horário comercial</li>
+            <li><strong>Enterprise (R$ 399/mês):</strong> tudo do Pro, até 5 unidades (unidade extra: +R$ 79/mês), relatórios consolidados das unidades, implantação assistida em todas as unidades e suporte 24h com prioridade na fila + atendimento humano em horário comercial</li>
           </ul>
           <p>
             Todos os planos começam com um período de teste gratuito de 14 dias, sem

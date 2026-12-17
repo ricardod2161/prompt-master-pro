@@ -44,12 +44,12 @@ const FAQ_ITEMS = [
   {
     question: "Vocês oferecem suporte?",
     answer:
-      "Sim, suporte em português. O plano Starter inclui suporte por e-mail; os planos Pro e Enterprise têm suporte prioritário, e o Enterprise inclui treinamento personalizado.",
+      "Sim, suporte em português em todos os planos: 24h com primeira resposta imediata e atendimento humano em horário comercial. No Enterprise, você tem prioridade na fila.",
   },
   {
     question: "Os preços desta página são os finais?",
     answer:
-      "Os valores exibidos são os que estão vigentes hoje no sistema. Uma nova tabela está em avaliação e, se for aprovada, os valores serão atualizados nesta página e avisados aos clientes antes de qualquer mudança na cobrança.",
+      "Sim. A tabela vigente é Starter R$ 99, Pro R$ 199 e Enterprise R$ 399 por mês, a mesma do sistema e dos Termos de Uso. Qualquer mudança futura é avisada aos clientes antes de valer na cobrança.",
   },
 ];
 
