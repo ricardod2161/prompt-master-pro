@@ -28,7 +28,10 @@ interface CreateOrderData {
     product_id: string;
     product_name: string;
     quantity: number;
+    // Só é usado pelo servidor em produto de preço variável (por valor/peso);
+    // nos demais, o preço vem da tabela products — nunca do navegador.
     unit_price: number;
+    variation_id?: string;
     notes?: string;
   }[];
   payments: {
@@ -120,88 +123,80 @@ export function useOrders(filters?: {
   return query;
 }
 
+// Erros da RPC create_staff_order traduzidos para o operador do PDV.
+const STAFF_ORDER_ERRORS: Record<string, string> = {
+  NOT_AUTHENTICATED: "Sua sessão expirou. Faça login novamente para lançar o pedido.",
+  FORBIDDEN: "Você não tem acesso a esta unidade para lançar pedidos.",
+  INVALID_ITEMS: "O pedido está sem itens válidos. Confira o carrinho e tente de novo.",
+  INVALID_QUANTITY: "Quantidade inválida em algum item. Confira o carrinho e tente de novo.",
+  PRODUCT_UNAVAILABLE: "Um produto do carrinho não está mais disponível. Atualize a tela e monte o pedido de novo.",
+  VARIATION_UNAVAILABLE: "Uma variação do carrinho não está mais disponível. Atualize a tela e monte o pedido de novo.",
+  INVALID_VARIABLE_PRICE: "Informe um valor válido para o produto de preço variável.",
+  INVALID_PRICE: "Um produto do carrinho está sem preço válido no cardápio. Confira o cadastro do produto.",
+  INVALID_TOTAL: "O total do pedido ficou zerado. Confira os itens e tente de novo.",
+  INVALID_PAYMENT: "Pagamento inválido. Confira a forma e o valor do pagamento.",
+  PAYMENT_TOTAL_MISMATCH:
+    "O total mudou no servidor (preço atualizado no cardápio). Atualize a tela, confira o novo total e cobre de novo — nenhum pedido foi criado.",
+  TABLE_NOT_FOUND: "A mesa selecionada não foi encontrada. Atualize a tela e selecione a mesa de novo.",
+};
+
 export function useCreateOrder() {
   const { selectedUnit } = useUnit();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (data: CreateOrderData) => {
-      if (!selectedUnit?.id) throw new Error("No unit selected");
+      if (!selectedUnit?.id) throw new Error("Nenhuma unidade selecionada.");
 
-      const totalPrice = data.items.reduce(
-        (sum, item) => sum + item.quantity * item.unit_price,
-        0
+      // Pedido do PDV numa transação só, com preços resolvidos no servidor
+      // (RPC create_staff_order): o navegador manda itens/quantidades e o
+      // pagamento; nome e preço de cada item vêm da tabela products.
+      // Se o pagamento não fechar com o total do servidor, nada é criado.
+      const { data: result, error } = await supabase.rpc(
+        "create_staff_order" as never,
+        {
+          _unit_id: selectedUnit.id,
+          _channel: data.channel,
+          _items: data.items.map((item) => ({
+            product_id: item.product_id,
+            quantity: item.quantity,
+            variation_id: item.variation_id ?? null,
+            // Ignorado pelo servidor, exceto em produto de preço variável.
+            unit_price: item.unit_price,
+            notes: item.notes ?? null,
+          })),
+          _table_id: data.table_id ?? null,
+          _customer_name: data.customer_name ?? null,
+          _customer_phone: data.customer_phone ?? null,
+          _notes: data.notes ?? null,
+          _payments: data.payments.map((payment) => ({
+            method: payment.method,
+            amount: payment.amount,
+          })),
+        } as never
       );
 
-      // Table orders always belong to the table's CURRENT session (server-side).
-      let sessionId: string | null = null;
-      if (data.table_id) {
-        const { data: sid, error: sessionError } = await supabase.rpc("open_table_session", {
-          _table_id: data.table_id,
-        });
-        if (sessionError) throw sessionError;
-        sessionId = sid as string;
+      if (error) {
+        const code = Object.keys(STAFF_ORDER_ERRORS).find((key) =>
+          error.message?.includes(key)
+        );
+        throw new Error(
+          code
+            ? STAFF_ORDER_ERRORS[code]
+            : "Não foi possível criar o pedido. Tente de novo; se continuar, avise o suporte."
+        );
       }
 
-      // Create order
-      const { data: order, error: orderError } = await supabase
-        .from("orders")
-        .insert({
-          unit_id: selectedUnit.id,
-          channel: data.channel,
-          customer_name: data.customer_name,
-          customer_phone: data.customer_phone,
-          notes: data.notes,
-          table_id: data.table_id,
-          session_id: sessionId,
-          total_price: totalPrice,
-          status: "pending",
-        })
-        .select()
-        .single();
-
-      if (orderError) throw orderError;
-
-      // Create order items
-      const orderItems = data.items.map((item) => ({
-        order_id: order.id,
-        product_id: item.product_id,
-        product_name: item.product_name,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-        total_price: item.quantity * item.unit_price,
-        notes: item.notes,
-        kitchen_status: "pending" as KitchenStatus,
-      }));
-
-      const { error: itemsError } = await supabase
-        .from("order_items")
-        .insert(orderItems);
-
-      if (itemsError) throw itemsError;
-
-      // Create payments
-      const payments = data.payments.map((payment) => ({
-        order_id: order.id,
-        method: payment.method,
-        amount: payment.amount,
-      }));
-
-      const { error: paymentsError } = await supabase
-        .from("order_payments")
-        .insert(payments);
-
-      if (paymentsError) throw paymentsError;
-
-      // Update table status if table order
-      if (data.table_id) {
-        await supabase
-          .from("tables")
-          .update({ status: "occupied" })
-          .eq("id", data.table_id);
-      }
-
-      return order;
+      const created = result as {
+        order_id: string;
+        order_number: number;
+        total_price: number;
+      };
+      return {
+        id: created.order_id,
+        order_number: created.order_number,
+        total_price: created.total_price,
+      };
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ["orders"] });
