@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, ReactNode } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUnit } from "@/contexts/UnitContext";
@@ -33,7 +33,7 @@ const pageTitles: Record<string, string> = {
   "/marketing": "Marketing Studio",
 };
 
-export function AppLayout() {
+export function AppLayout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, loading: authLoading, subscription } = useAuth();
@@ -119,7 +119,7 @@ export function AppLayout() {
           </div>
         </header>
         <main className="flex-1 overflow-auto p-4 md:p-6">
-          <Outlet />
+          {children ?? <Outlet />}
         </main>
       </SidebarInset>
 

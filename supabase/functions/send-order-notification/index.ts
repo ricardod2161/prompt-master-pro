@@ -558,7 +558,7 @@ serve(async (req) => {
       : null;
     
     // Generate tracking URL using FRONTEND_URL or fallback
-    const frontendUrl = Deno.env.get("FRONTEND_URL") || "https://restauranteos.lovable.app";
+    const frontendUrl = Deno.env.get("FRONTEND_URL") || "https://restaurantos-neon-tau.vercel.app";
     const trackingUrl = `${frontendUrl}/track/${order.tracking_token || order.id}`;
     
     // Generate Pix code if available

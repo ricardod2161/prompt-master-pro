@@ -23,9 +23,10 @@ interface UnitContextType {
 const UnitContext = createContext<UnitContextType | undefined>(undefined);
 
 export function UnitProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const [selectedUnit, setSelectedUnitState] = useState<Unit | null>(null);
+  const [restoreAttempted, setRestoreAttempted] = useState(false);
 
   const { data: units = [], isLoading } = useQuery({
     queryKey: ['units', user?.id],
@@ -45,9 +46,13 @@ export function UnitProvider({ children }: { children: ReactNode }) {
     staleTime: 5 * 60 * 1000, // 5 min — units rarely change
   });
 
-  // Restore selected unit from localStorage when units load
+  // Restore selected unit from localStorage when units load.
+  // Only mark the restore as attempted once the units query has
+  // settled for a logged-in user, so consumers can keep showing a
+  // loading state instead of bouncing to the unit picker on refresh.
   useEffect(() => {
-    if (units.length > 0 && !selectedUnit) {
+    if (!user || isLoading) return;
+    if (!selectedUnit) {
       const savedUnitId = localStorage.getItem("selectedUnitId");
       if (savedUnitId) {
         const savedUnit = units.find((u) => u.id === savedUnitId);
@@ -56,7 +61,8 @@ export function UnitProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-  }, [units, selectedUnit]);
+    setRestoreAttempted(true);
+  }, [user, isLoading, units, selectedUnit]);
 
   // Keep selected unit in sync with fresh data (e.g. after logo update)
   useEffect(() => {
@@ -67,14 +73,18 @@ export function UnitProvider({ children }: { children: ReactNode }) {
     }
   }, [units, selectedUnit]);
 
-  // Clear units and any private cache when user logs out
+  // Clear units and any private cache when user logs out.
+  // Guarded by authLoading: on a fresh page load `user` is briefly
+  // null while the session is being restored — clearing here would
+  // wipe the persisted unit id before it can be restored.
   useEffect(() => {
-    if (!user) {
+    if (!authLoading && !user) {
       setSelectedUnitState(null);
+      setRestoreAttempted(false);
       localStorage.removeItem("selectedUnitId");
       queryClient.clear();
     }
-  }, [user, queryClient]);
+  }, [authLoading, user, queryClient]);
 
   const setSelectedUnit = (unit: Unit | null) => {
     setSelectedUnitState(unit);
@@ -89,13 +99,18 @@ export function UnitProvider({ children }: { children: ReactNode }) {
     await queryClient.invalidateQueries({ queryKey: ['units', user?.id] });
   };
 
+  // While auth or the units query are loading — or while a persisted
+  // unit is still being restored — report loading so layouts don't
+  // redirect to the unit picker (or flash "no units found") on refresh.
+  const loading = authLoading || isLoading || (!!user && !restoreAttempted);
+
   return (
     <UnitContext.Provider
       value={{
         units,
         selectedUnit,
         setSelectedUnit,
-        loading: isLoading,
+        loading,
         refetchUnits,
       }}
     >

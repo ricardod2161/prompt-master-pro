@@ -178,7 +178,7 @@ function TableCard({
   return (
     <Card
       className={cn(
-        "cursor-pointer transition-all duration-300 border-2 group relative overflow-hidden",
+        "transition-all duration-300 border-2 group relative overflow-hidden",
         "hover:scale-[1.02] hover:shadow-xl",
         config.borderColor,
         config.shadowColor,
@@ -187,7 +187,6 @@ function TableCard({
         config.pulseClass,
         timeBorderClass
       )}
-      onClick={onToggleStatus}
     >
       {/* Gradient overlay */}
       <div className={cn(
@@ -215,14 +214,19 @@ function TableCard({
               )}
             </div>
             <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-              <Badge 
-                variant="outline" 
+              <Badge
+                variant="outline"
                 className={cn(
-                  "text-sm font-semibold backdrop-blur-sm",
-                  config.color, 
+                  "text-sm font-semibold backdrop-blur-sm cursor-pointer",
+                  config.color,
                   config.bgColor,
                   "border-current/40"
                 )}
+                title="Clique para alterar o status da mesa"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleStatus();
+                }}
               >
                 {config.label}
               </Badge>

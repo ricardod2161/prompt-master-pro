@@ -7,41 +7,60 @@ import {
 
 const FAQ_ITEMS = [
   {
-    question: "Quanto tempo leva para implementar o sistema?",
-    answer: "A implementação é rápida e simples. A maioria dos restaurantes está operando em menos de 24 horas. Nossa equipe oferece suporte completo durante todo o processo de configuração inicial.",
+    question: "Preciso instalar algum programa ou comprar equipamento?",
+    answer:
+      "Não. O RestaurantOS funciona no navegador de computadores, tablets e celulares que você já tem. Impressora térmica é opcional e depende do equipamento instalado no restaurante.",
   },
   {
-    question: "Preciso de equipamentos especiais?",
-    answer: "Não! O RestaurantOS funciona em qualquer dispositivo com navegador web - computadores, tablets ou smartphones. Para impressão de pedidos, você pode usar qualquer impressora térmica comum.",
+    question: "Como começo a usar?",
+    answer:
+      "Você cria sua conta, cadastra sua unidade, o cardápio e as mesas, e já pode operar. O teste é grátis por 14 dias, sem cartão de crédito, e o cadastro inicial é feito por você, direto no sistema.",
   },
   {
-    question: "Como funciona a integração com WhatsApp?",
-    answer: "Utilizamos a Evolution API para conectar seu WhatsApp Business ao sistema. Seus clientes podem fazer pedidos diretamente pelo WhatsApp e você gerencia tudo pelo painel do RestaurantOS.",
+    question: "O pedido pelo QR Code da mesa já está pronto?",
+    answer:
+      "O módulo está construído — cada mesa tem seu endereço próprio e o cardápio digital já pode ser consultado pelo celular. A ativação final do pedido direto pelo QR Code depende da publicação das funções de servidor no banco novo, que está em andamento. Na demonstração, mostramos o estado real de cada recurso, sem prometer o que ainda não está no ar.",
+  },
+  {
+    question: "O estoque baixa automaticamente a cada venda?",
+    answer:
+      "Ainda não. Hoje o estoque é controlado por registros de entrada e saída, com alerta de quantidade mínima. A baixa automática na venda, consumindo a ficha técnica dos produtos, está no roteiro de evolução do sistema — preferimos dizer isso com clareza a prometer um recurso que ainda não entregamos.",
+  },
+  {
+    question: "Como funciona o WhatsApp no sistema?",
+    answer:
+      "Nos planos Pro e Enterprise, o WhatsApp do restaurante é conectado ao sistema (via Evolution API): as conversas ficam registradas por unidade e o pedido feito pela conversa entra na mesma fila dos demais canais.",
   },
   {
     question: "Posso cancelar a qualquer momento?",
-    answer: "Sim! Não temos fidelidade ou multa de cancelamento. Você pode cancelar sua assinatura a qualquer momento e continua com acesso até o fim do período pago.",
+    answer:
+      "Sim. Não há fidelidade nem multa de cancelamento: você cancela quando quiser e mantém o acesso até o fim do período já pago.",
   },
   {
     question: "Meus dados estão seguros?",
-    answer: "Absolutamente! Utilizamos criptografia de ponta a ponta, backups automáticos diários e servidores seguros. Seus dados são protegidos com os mais altos padrões de segurança do mercado.",
+    answer:
+      "Cada restaurante é uma unidade separada e cada usuário só acessa os dados da própria unidade, com login individual. Os dados ficam em infraestrutura de nuvem, com criptografia em trânsito e backups automáticos.",
   },
   {
-    question: "Oferecem suporte técnico?",
-    answer: "Sim! Oferecemos suporte em português via chat, email e WhatsApp. Clientes dos planos Professional e Enterprise têm acesso a suporte prioritário com tempo de resposta garantido.",
+    question: "Vocês oferecem suporte?",
+    answer:
+      "Sim, suporte em português. O plano Starter inclui suporte por e-mail; os planos Pro e Enterprise têm suporte prioritário, e o Enterprise inclui treinamento personalizado.",
+  },
+  {
+    question: "Os preços desta página são os finais?",
+    answer:
+      "Os valores exibidos são os que estão vigentes hoje no sistema. Uma nova tabela está em avaliação e, se for aprovada, os valores serão atualizados nesta página e avisados aos clientes antes de qualquer mudança na cobrança.",
   },
 ];
 
 export function FAQSection() {
   return (
     <section id="faq" className="py-24 relative overflow-hidden">
-      {/* Background */}
       <div className="absolute inset-0 -z-10">
         <div className="absolute inset-0 bg-gradient-to-b from-background to-primary/5" />
       </div>
 
       <div className="container mx-auto px-4">
-        {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-16">
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4">
             Perguntas{" "}
@@ -50,12 +69,11 @@ export function FAQSection() {
             </span>
           </h2>
           <p className="text-lg text-muted-foreground">
-            Tire suas dúvidas sobre o RestaurantOS. Não encontrou sua pergunta? 
-            Entre em contato conosco.
+            Respostas diretas — inclusive sobre o que ainda está em evolução.
+            Não encontrou sua pergunta? Peça uma demonstração e pergunte ao vivo.
           </p>
         </div>
 
-        {/* FAQ Accordion */}
         <div className="max-w-3xl mx-auto">
           <Accordion type="single" collapsible className="space-y-4">
             {FAQ_ITEMS.map((item, index) => (

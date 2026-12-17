@@ -17,7 +17,13 @@ export default function Terms() {
 
         <article className="prose prose-invert max-w-none">
           <h1>Termos de Uso</h1>
-          <p className="text-muted-foreground">Última atualização: 04/02/2026</p>
+          <p className="text-muted-foreground">Última atualização: 17/12/2026</p>
+
+          <p>
+            O RestaurantOS é operado por <strong>Paulo Ricardo Dantas de Lima</strong>,
+            pessoa física, com sede em Alexandria/RN, Brasil ("nós", "operador").
+            Contato: ricardodelima1988@gmail.com.
+          </p>
 
           <h2>1. Aceitação dos Termos</h2>
           <p>
@@ -53,13 +59,16 @@ export default function Terms() {
             Oferecemos diferentes planos de assinatura:
           </p>
           <ul>
-            <li><strong>Starter (R$ 99/mês):</strong> PDV, Cardápio Digital, KDS</li>
-            <li><strong>Pro (R$ 199/mês):</strong> Starter + Delivery, WhatsApp Bot</li>
-            <li><strong>Enterprise (R$ 399/mês):</strong> Pro + Multi-unidade, API</li>
+            <li><strong>Starter (R$ 100/mês):</strong> PDV completo, Cardápio Digital, KDS básico, 1 unidade, suporte por e-mail</li>
+            <li><strong>Pro (R$ 150/mês):</strong> tudo do Starter, mais Módulo Delivery, Relatórios avançados, Integração WhatsApp, até 3 unidades, suporte prioritário</li>
+            <li><strong>Enterprise (R$ 200/mês):</strong> tudo do Pro, mais unidades ilimitadas e API</li>
           </ul>
           <p>
-            Pagamentos são processados via Stripe. A cobrança é mensal e renovada automaticamente. 
-            Você pode cancelar a qualquer momento através do portal do cliente.
+            Todos os planos começam com um período de teste gratuito de 14 dias, sem
+            necessidade de cartão de crédito. Pagamentos são processados via Stripe.
+            A cobrança é mensal e renovada automaticamente. Você pode cancelar a
+            qualquer momento através do portal do cliente, sem multa, mantendo o
+            acesso até o fim do período já pago.
           </p>
 
           <h2>5. Uso Aceitável</h2>
@@ -75,8 +84,8 @@ export default function Terms() {
 
           <h2>6. Propriedade Intelectual</h2>
           <p>
-            Todo o conteúdo do RestaurantOS, incluindo código, design, marcas e logotipos, 
-            é de propriedade exclusiva da empresa. Os dados inseridos por você permanecem 
+            Todo o conteúdo do RestaurantOS, incluindo código, design, marcas e logotipos,
+            é de propriedade exclusiva do operador. Os dados inseridos por você permanecem
             de sua propriedade.
           </p>
 
@@ -116,8 +125,8 @@ export default function Terms() {
 
           <h2>11. Lei Aplicável</h2>
           <p>
-            Estes termos são regidos pelas leis do Brasil. Qualquer disputa será 
-            resolvida no foro da comarca de São Paulo/SP.
+            Estes termos são regidos pelas leis do Brasil. Qualquer disputa será
+            resolvida no foro da comarca de Alexandria/RN.
           </p>
 
           <h2>12. Contato</h2>
@@ -125,7 +134,7 @@ export default function Terms() {
             Para dúvidas sobre estes termos:
           </p>
           <ul>
-            <li>E-mail: suporte@restaurantos.app</li>
+            <li>E-mail: ricardodelima1988@gmail.com</li>
             <li>Através do sistema: Configurações → Suporte</li>
           </ul>
 

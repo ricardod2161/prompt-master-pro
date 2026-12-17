@@ -6,6 +6,14 @@ import { cn } from "@/lib/utils";
 import { Logo } from "@/components/brand/Logo";
 
 const NAV_LINKS = [
+  { label: "Funcionalidades", href: "#features" },
+  { label: "Na prática", href: "#screens" },
+  { label: "Como funciona", href: "#how-it-works" },
+  { label: "Planos", href: "#pricing" },
+  { label: "FAQ", href: "#faq" },
+];
+
+const SCIENCE_NAV_LINKS = [
   { label: "Projeto", href: "#projeto" },
   { label: "Na prática", href: "#na-pratica" },
   { label: "Solução", href: "#solucao" },
@@ -14,7 +22,12 @@ const NAV_LINKS = [
   { label: "Contato", href: "#contato" },
 ];
 
-export function LandingNavbar() {
+interface LandingNavbarProps {
+  variant?: "commercial" | "science";
+}
+
+export function LandingNavbar({ variant = "commercial" }: LandingNavbarProps) {
+  const navLinks = variant === "science" ? SCIENCE_NAV_LINKS : NAV_LINKS;
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -47,7 +60,7 @@ export function LandingNavbar() {
           </Link>
 
           <div className="hidden lg:flex items-center gap-6">
-            {NAV_LINKS.map((link) => (
+            {navLinks.map((link) => (
               <button
                 key={link.href}
                 onClick={() => scrollToSection(link.href)}
@@ -59,12 +72,17 @@ export function LandingNavbar() {
             ))}
           </div>
 
-          <div className="hidden lg:flex items-center">
+          <div className="hidden lg:flex items-center gap-2">
             <Link to="/login">
               <Button variant="ghost" size="sm">
                 Entrar
               </Button>
             </Link>
+            {variant === "commercial" && (
+              <Link to="/login">
+                <Button size="sm">Testar grátis</Button>
+              </Link>
+            )}
           </div>
 
           <button
@@ -83,7 +101,7 @@ export function LandingNavbar() {
           )}
         >
           <div className="flex flex-col gap-3 pt-4 border-t border-border/50">
-            {NAV_LINKS.map((link) => (
+            {navLinks.map((link) => (
               <button
                 key={link.href}
                 onClick={() => scrollToSection(link.href)}
@@ -92,12 +110,17 @@ export function LandingNavbar() {
                 {link.label}
               </button>
             ))}
-            <div className="pt-3 border-t border-border/50">
+            <div className="pt-3 border-t border-border/50 flex flex-col gap-2">
               <Link to="/login">
                 <Button variant="outline" className="w-full">
                   Entrar
                 </Button>
               </Link>
+              {variant === "commercial" && (
+                <Link to="/login">
+                  <Button className="w-full">Testar grátis</Button>
+                </Link>
+              )}
             </div>
           </div>
         </div>

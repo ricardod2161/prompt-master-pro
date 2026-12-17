@@ -4,11 +4,15 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { trackPixelEvent } from "@/hooks/usePixelTracking";
 
-const WHATSAPP_NUMBER = "5598982549505";
+// Número de WhatsApp comercial do produto, configurável por ambiente.
+// Sem número configurado, o botão flutuante não é exibido.
+const WHATSAPP_NUMBER = (import.meta.env.VITE_WHATSAPP_NUMBER as string | undefined) ?? "";
 const DEFAULT_MESSAGE = "Olá! Gostaria de saber mais sobre o RestaurantOS para meu restaurante.";
 
 export function FloatingWhatsApp() {
   const [isOpen, setIsOpen] = useState(false);
+
+  if (!WHATSAPP_NUMBER) return null;
 
   const handleWhatsAppClick = () => {
     trackPixelEvent("Contact", { content_name: "whatsapp_floating", content_category: "landing_page" });

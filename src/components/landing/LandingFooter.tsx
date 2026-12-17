@@ -3,6 +3,13 @@ import { Mail } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 
 const SECTIONS = [
+  { label: "Funcionalidades", href: "#features" },
+  { label: "Como funciona", href: "#how-it-works" },
+  { label: "Planos", href: "#pricing" },
+  { label: "Perguntas frequentes", href: "#faq" },
+];
+
+const SCIENCE_SECTIONS = [
   { label: "Apresentação do projeto", href: "#projeto" },
   { label: "O sistema na prática", href: "#na-pratica" },
   { label: "Problema", href: "#problema" },
@@ -14,7 +21,13 @@ const SECTIONS = [
   { label: "Evolução do projeto", href: "#proximos-passos" },
 ];
 
-export function LandingFooter() {
+interface LandingFooterProps {
+  variant?: "commercial" | "science";
+}
+
+export function LandingFooter({ variant = "commercial" }: LandingFooterProps) {
+  const sections = variant === "science" ? SCIENCE_SECTIONS : SECTIONS;
+
   const scrollToSection = (href: string) => {
     document.querySelector(href)?.scrollIntoView({ behavior: "smooth" });
   };
@@ -28,8 +41,9 @@ export function LandingFooter() {
               <Logo size="sm" />
             </Link>
             <p className="text-sm text-muted-foreground max-w-xs">
-              Sistema web de gestão para restaurantes, desenvolvido como projeto científico e
-              apresentado em Mossoró, Rio Grande do Norte.
+              {variant === "science"
+                ? "Sistema web de gestão para restaurantes, desenvolvido como projeto científico e apresentado em Mossoró, Rio Grande do Norte."
+                : "Sistema web de gestão para restaurantes: pedidos, cozinha, mesas, caixa, estoque e delivery em uma única plataforma."}
             </p>
             <div className="flex items-center gap-2 text-sm text-muted-foreground mt-4">
               <Mail className="w-4 h-4" />
@@ -45,7 +59,7 @@ export function LandingFooter() {
           <div>
             <h4 className="font-semibold mb-4">Seções</h4>
             <ul className="space-y-2">
-              {SECTIONS.map((s) => (
+              {sections.map((s) => (
                 <li key={s.href}>
                   <button
                     onClick={() => scrollToSection(s.href)}
@@ -61,6 +75,26 @@ export function LandingFooter() {
           <div>
             <h4 className="font-semibold mb-4">Informações</h4>
             <ul className="space-y-2">
+              {variant === "commercial" && (
+                <>
+                  <li>
+                    <Link
+                      to="/pricing"
+                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      Planos e preços
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/projeto"
+                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      Conheça o projeto
+                    </Link>
+                  </li>
+                </>
+              )}
               <li>
                 <Link
                   to="/privacy"
@@ -91,9 +125,9 @@ export function LandingFooter() {
 
         <div className="mt-12 pt-8 border-t border-border/50">
           <p className="text-sm text-muted-foreground">
-            © {new Date().getFullYear()} Paulo Ricardo Dantas de Lima — RestaurantOS. Projeto
-            acadêmico; conteúdo desta página limitado ao que foi efetivamente desenvolvido e
-            testado.
+            {variant === "science"
+              ? `© ${new Date().getFullYear()} Paulo Ricardo Dantas de Lima — RestaurantOS. Projeto acadêmico; conteúdo desta página limitado ao que foi efetivamente desenvolvido e testado.`
+              : `© ${new Date().getFullYear()} Paulo Ricardo Dantas de Lima — RestaurantOS. Todos os direitos reservados.`}
           </p>
         </div>
       </div>

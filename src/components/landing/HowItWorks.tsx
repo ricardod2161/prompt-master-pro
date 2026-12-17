@@ -1,130 +1,155 @@
-import { Building2, UtensilsCrossed, Rocket, CheckCircle2 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import {
+  ClipboardList,
+  ChefHat,
+  CreditCard,
+  BarChart3,
+  Building2,
+  UtensilsCrossed,
+  Rocket,
+  CheckCircle2,
+} from "lucide-react";
 
-const STEPS = [
+const FLOW = [
+  {
+    icon: ClipboardList,
+    title: "O pedido entra",
+    description:
+      "Mesa, balcão, delivery ou WhatsApp: o pedido é registrado uma única vez e cai direto na fila da cozinha.",
+  },
+  {
+    icon: ChefHat,
+    title: "A cozinha prepara",
+    description:
+      "No KDS, a equipe acompanha cada pedido por etapa e marca quando fica pronto — sem papel perdido no caminho.",
+  },
+  {
+    icon: CreditCard,
+    title: "A conta fecha no caixa",
+    description:
+      "A conta da mesa ou do balcão é conferida e recebida em dinheiro, cartão ou Pix, com registro no caixa do dia.",
+  },
+  {
+    icon: BarChart3,
+    title: "Você enxerga o dia",
+    description:
+      "Dashboard e relatórios mostram faturamento, pedidos e formas de pagamento a partir dos registros do sistema.",
+  },
+];
+
+const START_STEPS = [
   {
     number: "01",
     icon: Building2,
-    title: "Cadastre seu Restaurante",
-    description: "Configure sua unidade em minutos com dados básicos. Upload de logo, endereço, horários de funcionamento e configurações iniciais.",
-    features: ["Cadastro rápido", "Configuração guiada", "Suporte dedicado"],
+    title: "Crie sua conta e sua unidade",
+    description:
+      "Cadastro direto no navegador, sem instalação. Configure logo, endereço e horários do seu restaurante.",
+    features: ["Cadastro rápido", "Sem instalação", "Funciona em qualquer aparelho com navegador"],
   },
   {
     number: "02",
     icon: UtensilsCrossed,
-    title: "Adicione seus Produtos",
-    description: "Cadastre seu cardápio completo com categorias, preços, fotos e opcionais. Importe de planilhas ou cadastre manualmente.",
-    features: ["Importação em massa", "Fotos dos produtos", "Categorização inteligente"],
+    title: "Cadastre cardápio e mesas",
+    description:
+      "Monte categorias, produtos, preços e variações, e organize as mesas do salão do seu jeito.",
+    features: ["Categorias e opcionais", "Fotos dos produtos", "Mesas e comandas"],
   },
   {
     number: "03",
     icon: Rocket,
-    title: "Comece a Vender",
-    description: "Receba pedidos de múltiplos canais e gerencie tudo em tempo real. Dashboard completo com métricas e relatórios.",
-    features: ["Multicanal integrado", "Tempo real", "Relatórios automáticos"],
+    title: "Comece a operar",
+    description:
+      "Abra o caixa, receba pedidos e acompanhe tudo em tempo real no painel — do primeiro atendimento ao fechamento.",
+    features: ["Pedidos em tempo real", "KDS para a cozinha", "Fechamento de caixa"],
   },
 ];
 
 export function HowItWorks() {
   return (
     <section id="how-it-works" className="py-24 relative overflow-hidden">
-      {/* Background */}
       <div className="absolute inset-0 -z-10">
         <div className="absolute inset-0 bg-gradient-to-b from-background to-primary/5" />
       </div>
 
       <div className="container mx-auto px-4">
-        {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-16">
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4">
-            Comece em{" "}
+            Como funciona{" "}
             <span className="bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
-              3 passos simples
+              na operação
             </span>
           </h2>
           <p className="text-lg text-muted-foreground">
-            Implementação rápida e sem complicações. Seu restaurante operando 
-            com tecnologia de ponta em minutos.
+            Um atendimento inteiro percorre o sistema sem ser digitado duas vezes.
           </p>
         </div>
 
-        {/* Timeline */}
-        <div className="relative max-w-5xl mx-auto">
-          {/* Connection Line */}
-          <div className="absolute top-0 bottom-0 left-1/2 w-px bg-gradient-to-b from-primary/50 via-primary to-primary/50 hidden lg:block" />
-
-          <div className="space-y-12 lg:space-y-0">
-            {STEPS.map((step, index) => (
-              <div
-                key={step.number}
-                className={cn(
-                  "relative grid lg:grid-cols-2 gap-8 lg:gap-16 items-center",
-                  index % 2 === 1 && "lg:text-right"
-                )}
-              >
-                {/* Content */}
-                <div className={cn(
-                  "order-2",
-                  index % 2 === 1 ? "lg:order-1" : "lg:order-2"
-                )}>
-                  <div className={cn(
-                    "p-6 rounded-2xl border border-border/50 bg-card/50 backdrop-blur-sm",
-                    "hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5 transition-all duration-300"
-                  )}>
-                    {/* Step Number */}
-                    <div className={cn(
-                      "inline-flex items-center gap-2 text-xs font-bold text-primary mb-4",
-                      index % 2 === 1 && "lg:flex-row-reverse"
-                    )}>
-                      <span className="px-2 py-1 rounded bg-primary/10">PASSO {step.number}</span>
-                    </div>
-
-                    <h3 className="text-2xl font-bold mb-3">{step.title}</h3>
-                    <p className="text-muted-foreground mb-4 leading-relaxed">
-                      {step.description}
-                    </p>
-
-                    {/* Features */}
-                    <div className={cn(
-                      "flex flex-wrap gap-2",
-                      index % 2 === 1 && "lg:justify-end"
-                    )}>
-                      {step.features.map((feature) => (
-                        <div
-                          key={feature}
-                          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
-                        >
-                          <CheckCircle2 className="w-4 h-4 text-primary" />
-                          {feature}
-                        </div>
-                      ))}
-                    </div>
+        {/* Operational flow */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 max-w-6xl mx-auto mb-24">
+          {FLOW.map((step, index) => (
+            <div key={step.title} className="relative">
+              {index < FLOW.length - 1 && (
+                <div className="hidden lg:block absolute top-7 left-[calc(50%+2rem)] right-[calc(-50%+2rem)] h-px bg-gradient-to-r from-primary/40 to-primary/10" />
+              )}
+              <div className="text-center px-2">
+                <div className="relative inline-flex mb-4">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shadow-lg">
+                    <step.icon className="w-7 h-7 text-primary-foreground" />
+                  </div>
+                  <div className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-background border-2 border-primary flex items-center justify-center text-[11px] font-bold">
+                    {index + 1}
                   </div>
                 </div>
-
-                {/* Icon Circle */}
-                <div className={cn(
-                  "order-1 flex justify-center",
-                  index % 2 === 1 ? "lg:order-2" : "lg:order-1"
-                )}>
-                  <div className="relative">
-                    {/* Glow */}
-                    <div className="absolute inset-0 bg-primary/20 rounded-full blur-xl" />
-                    
-                    {/* Circle */}
-                    <div className="relative w-24 h-24 rounded-full bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center shadow-lg">
-                      <step.icon className="w-10 h-10 text-primary-foreground" />
-                    </div>
-
-                    {/* Number Badge */}
-                    <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-background border-2 border-primary flex items-center justify-center text-xs font-bold">
-                      {step.number}
-                    </div>
-                  </div>
-                </div>
+                <h3 className="text-lg font-semibold mb-2">{step.title}</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {step.description}
+                </p>
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Getting started */}
+        <div className="text-center max-w-3xl mx-auto mb-12">
+          <h3 className="text-2xl md:text-3xl font-bold mb-3">
+            E para começar, são 3 passos
+          </h3>
+          <p className="text-muted-foreground">
+            Você mesmo configura, no seu ritmo — e pode testar grátis por 14 dias
+            antes de decidir.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-6 max-w-6xl mx-auto">
+          {START_STEPS.map((step) => (
+            <div
+              key={step.number}
+              className="p-6 rounded-2xl border border-border/50 bg-card/50 backdrop-blur-sm hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5 transition-all duration-300"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
+                  <step.icon className="w-6 h-6 text-primary" />
+                </div>
+                <span className="text-xs font-bold text-primary px-2 py-1 rounded bg-primary/10">
+                  PASSO {step.number}
+                </span>
+              </div>
+              <h4 className="text-xl font-bold mb-3">{step.title}</h4>
+              <p className="text-muted-foreground text-sm mb-4 leading-relaxed">
+                {step.description}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {step.features.map((feature) => (
+                  <span
+                    key={feature}
+                    className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-primary" />
+                    {feature}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </section>

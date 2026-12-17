@@ -1,16 +1,12 @@
 import { LandingNavbar } from "@/components/landing/LandingNavbar";
-import { ProjectHero } from "@/components/landing/science/ProjectHero";
-import { SystemShowcaseSection } from "@/components/landing/science/SystemShowcaseSection";
-import { ProblemSection } from "@/components/landing/science/ProblemSection";
-import { ObjectivesSection } from "@/components/landing/science/ObjectivesSection";
-import { SolutionSection } from "@/components/landing/science/SolutionSection";
-import { FeatureStatusSection } from "@/components/landing/science/FeatureStatusSection";
-import { StagesSection } from "@/components/landing/science/StagesSection";
-import { ResultsSection } from "@/components/landing/science/ResultsSection";
-import { NextStepsSection } from "@/components/landing/science/NextStepsSection";
-import { TeamContactSection } from "@/components/landing/science/TeamContactSection";
+import { HeroSection } from "@/components/landing/HeroSection";
+import { FeaturesSection } from "@/components/landing/FeaturesSection";
+import { ScreensSection } from "@/components/landing/ScreensSection";
+import { HowItWorks } from "@/components/landing/HowItWorks";
+import { PricingPreview } from "@/components/landing/PricingPreview";
+import { FAQSection } from "@/components/landing/FAQSection";
+import { CTASection } from "@/components/landing/CTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
-import { PresentationMode } from "@/components/presentation/PresentationMode";
 
 export default function Landing() {
   return (
@@ -18,20 +14,16 @@ export default function Landing() {
       <LandingNavbar />
 
       <main>
-        <ProjectHero />
-        <SystemShowcaseSection />
-        <ProblemSection />
-        <ObjectivesSection />
-        <SolutionSection />
-        <FeatureStatusSection />
-        <StagesSection />
-        <ResultsSection />
-        <NextStepsSection />
-        <TeamContactSection />
+        <HeroSection />
+        <FeaturesSection />
+        <ScreensSection />
+        <HowItWorks />
+        <PricingPreview />
+        <FAQSection />
+        <CTASection />
       </main>
 
       <LandingFooter />
-      <PresentationMode />
     </div>
   );
 }

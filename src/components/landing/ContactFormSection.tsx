@@ -64,27 +64,10 @@ function ContactInfo() {
             <div>
               <p className="font-medium text-foreground">Email</p>
               <a
-                href="mailto:contato@restaurantos.com.br"
+                href="mailto:ricardodelima1988@gmail.com"
                 className="text-sm text-muted-foreground hover:text-primary transition-colors"
               >
-                contato@restaurantos.com.br
-              </a>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-4">
-            <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <Phone className="w-5 h-5 text-primary" />
-            </div>
-            <div>
-              <p className="font-medium text-foreground">WhatsApp</p>
-              <a
-                href="https://wa.me/5598982549505"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-muted-foreground hover:text-primary transition-colors"
-              >
-                (98) 98254-9505
+                ricardodelima1988@gmail.com
               </a>
             </div>
           </div>
@@ -96,7 +79,7 @@ function ContactInfo() {
             <div>
               <p className="font-medium text-foreground">Localização</p>
               <p className="text-sm text-muted-foreground">
-                São Luís, Maranhão - Brasil
+                Alexandria, Rio Grande do Norte - Brasil
               </p>
             </div>
           </div>

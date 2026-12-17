@@ -17,7 +17,14 @@ export default function Privacy() {
 
         <article className="prose prose-invert max-w-none">
           <h1>Política de Privacidade</h1>
-          <p className="text-muted-foreground">Última atualização: 04/02/2026</p>
+          <p className="text-muted-foreground">Última atualização: 17/12/2026</p>
+
+          <p>
+            O RestaurantOS é operado por <strong>Paulo Ricardo Dantas de Lima</strong>,
+            pessoa física, com sede em Alexandria/RN, Brasil, que atua como controlador
+            dos dados pessoais tratados nesta plataforma, nos termos da LGPD.
+            Contato: ricardodelima1988@gmail.com.
+          </p>
 
           <h2>1. Informações que Coletamos</h2>
           <p>
@@ -104,7 +111,7 @@ export default function Privacy() {
             Para exercer seus direitos ou tirar dúvidas sobre privacidade:
           </p>
           <ul>
-            <li>E-mail: privacidade@restaurantos.app</li>
+            <li>E-mail: ricardodelima1988@gmail.com</li>
             <li>Através do sistema: Configurações → Suporte</li>
           </ul>
 

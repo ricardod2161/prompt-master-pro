@@ -94,7 +94,7 @@ serve(async (req) => {
       );
     }
 
-    const origin = req.headers.get("origin") || "https://restauranteos.lovable.app";
+    const origin = req.headers.get("origin") || "https://restaurantos-neon-tau.vercel.app";
 
     const session = await stripe.checkout.sessions.create({
       line_items: lineItems,

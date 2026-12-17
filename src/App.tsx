@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 // ── Lazy page imports (route-based code splitting) ──────────────────────────
 const Landing            = lazy(() => import("./pages/Landing"));
+const Projeto            = lazy(() => import("./pages/Projeto"));
 const Login              = lazy(() => import("./pages/Login"));
 const SelectUnit         = lazy(() => import("./pages/SelectUnit"));
 const Dashboard          = lazy(() => import("./pages/Dashboard"));
@@ -30,7 +31,7 @@ const Delivery           = lazy(() => import("./pages/Delivery"));
 const WhatsAppSettings   = lazy(() => import("./pages/WhatsAppSettings"));
 const WhatsAppChat       = lazy(() => import("./pages/WhatsAppChat"));
 const Settings           = lazy(() => import("./pages/Settings"));
-const Pricing            = lazy(() => import("./pages/Pricing"));
+const Pricing            = lazy(() => import("./pages/PricingRoute"));
 const SubscriptionSuccess = lazy(() => import("./pages/SubscriptionSuccess"));
 const Admin              = lazy(() => import("./pages/Admin"));
 const OrderTracking      = lazy(() => import("./pages/OrderTracking"));
@@ -94,6 +95,7 @@ const App = () => (
                   <Routes>
                     {/* Public routes */}
                     <Route path="/" element={<ErrorBoundary><Landing /></ErrorBoundary>} />
+                    <Route path="/projeto" element={<ErrorBoundary><Projeto /></ErrorBoundary>} />
                     <Route path="/login" element={<ErrorBoundary><Login /></ErrorBoundary>} />
                     <Route path="/select-unit" element={<ErrorBoundary><SelectUnit /></ErrorBoundary>} />
                     <Route path="/order/:tableToken" element={<ErrorBoundary><CustomerOrder /></ErrorBoundary>} />
@@ -103,6 +105,7 @@ const App = () => (
                     <Route path="/terms" element={<ErrorBoundary><Terms /></ErrorBoundary>} />
                     <Route path="/install" element={<ErrorBoundary><Install /></ErrorBoundary>} />
                     <Route path="/reset-password" element={<ErrorBoundary><ResetPassword /></ErrorBoundary>} />
+                    <Route path="/pricing" element={<ErrorBoundary><Pricing /></ErrorBoundary>} />
 
                     {/* Protected routes with layout */}
                     <Route element={<ErrorBoundary><AppLayout /></ErrorBoundary>}>
@@ -120,7 +123,6 @@ const App = () => (
                       <Route path="/whatsapp/chat" element={<ErrorBoundary><WhatsAppChat /></ErrorBoundary>} />
                       <Route path="/settings" element={<ErrorBoundary><Settings /></ErrorBoundary>} />
                       <Route path="/marketing" element={<ErrorBoundary><MarketingStudio /></ErrorBoundary>} />
-                      <Route path="/pricing" element={<ErrorBoundary><Pricing /></ErrorBoundary>} />
                       <Route path="/admin" element={<ErrorBoundary><Admin /></ErrorBoundary>} />
                     </Route>
 

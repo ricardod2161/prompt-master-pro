@@ -24,7 +24,7 @@ const nextSteps = [
     icon: HeadphonesIcon,
     title: "Precisa de Ajuda?",
     description: "Nossa equipe está pronta para ajudar",
-    href: "mailto:suporte@restaurantos.com.br"
+    href: "mailto:ricardodelima1988@gmail.com"
   }
 ];
 

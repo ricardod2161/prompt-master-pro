@@ -23,9 +23,17 @@ export function LiveClock() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background/50 border border-border/50 backdrop-blur-sm transition-all hover:bg-background/70">
+        <div
+          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background/50 border border-border/50 backdrop-blur-sm transition-all hover:bg-background/70"
+          aria-label={`Hora atual: ${timeWithSeconds}`}
+        >
           <Clock className="h-4 w-4 text-primary animate-pulse" />
-          
+
+          {/* Label */}
+          <span className="hidden md:inline text-xs text-muted-foreground">
+            Hora atual
+          </span>
+
           {/* Mobile: Only time without seconds */}
           <span className="font-mono text-sm font-medium sm:hidden">
             {timeWithoutSeconds}
@@ -49,7 +57,7 @@ export function LiveClock() {
         </div>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="capitalize">
-        {fullDate}
+        Hora atual — {fullDate}
       </TooltipContent>
     </Tooltip>
   );

@@ -6,50 +6,23 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
 import { trackPixelEvent } from "@/hooks/usePixelTracking";
+import { SUBSCRIPTION_TIERS, SubscriptionTier } from "@/lib/subscription-tiers";
 
-const PLANS = [
-  {
-    name: "Starter",
-    description: "Para pequenos restaurantes",
-    price: "100",
-    features: [
-      "PDV completo",
-      "Cardápio Digital",
-      "KDS básico",
-      "1 unidade",
-      "Suporte por email",
-    ],
-    popular: false,
-  },
-  {
-    name: "Pro",
-    description: "Para restaurantes em crescimento",
-    price: "150",
-    features: [
-      "Tudo do Starter",
-      "Módulo Delivery",
-      "Relatórios avançados",
-      "Integração WhatsApp",
-      "Até 3 unidades",
-      "Suporte prioritário",
-    ],
-    popular: true,
-  },
-  {
-    name: "Enterprise",
-    description: "Para redes e franquias",
-    price: "200",
-    features: [
-      "Tudo do Pro",
-      "Unidades ilimitadas",
-      "API personalizada",
-      "Suporte 24/7",
-      "Gerente de conta dedicado",
-      "Treinamento personalizado",
-    ],
-    popular: false,
-  },
-];
+const PLAN_DESCRIPTIONS: Record<SubscriptionTier, string> = {
+  starter: "Para pequenos restaurantes",
+  pro: "Para restaurantes em crescimento",
+  enterprise: "Para redes e franquias",
+};
+
+const PLANS = (Object.entries(SUBSCRIPTION_TIERS) as [SubscriptionTier, (typeof SUBSCRIPTION_TIERS)[SubscriptionTier]][]).map(
+  ([tier, config]) => ({
+    name: config.name,
+    description: PLAN_DESCRIPTIONS[tier],
+    price: String(config.price),
+    features: config.features,
+    popular: !!config.popular,
+  })
+);
 
 export function PricingPreview() {
   const handlePricingView = useCallback(() => {
@@ -80,13 +53,13 @@ export function PricingPreview() {
             Teste grátis por 14 dias
           </Badge>
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4">
-            Planos que{" "}
+            Planos por{" "}
             <span className="bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
-              cabem no seu bolso
+              tamanho de operação
             </span>
           </h2>
           <p className="text-lg text-muted-foreground">
-            Escolha o plano ideal para o tamanho do seu restaurante. 
+            Escolha o plano ideal para o tamanho do seu restaurante.
             Sem taxa de adesão, cancele quando quiser.
           </p>
         </div>
@@ -152,8 +125,16 @@ export function PricingPreview() {
           ))}
         </div>
 
+        {/* Transparency note */}
+        <p className="text-center text-sm text-muted-foreground max-w-2xl mx-auto mt-10">
+          Valores vigentes hoje no sistema. Uma nova tabela (R$ 99 / R$ 199 /
+          R$ 399) está em avaliação e <strong>ainda não foi aprovada</strong> —
+          se ela entrar em vigor, esta página será atualizada e os clientes
+          serão avisados antes de qualquer mudança na cobrança.
+        </p>
+
         {/* Link to Full Pricing */}
-        <div className="text-center mt-12">
+        <div className="text-center mt-8">
           <Link
             to="/pricing"
             className="inline-flex items-center gap-2 text-primary hover:underline"
