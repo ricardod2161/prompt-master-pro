@@ -8,6 +8,7 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useOrders } from "@/hooks/useOrders";
+import { useConfirmedPayments } from "@/hooks/useConfirmedPayments";
 import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { PixTransactionsDashboard } from "@/components/reports/PixTransactionsDashboard";
@@ -47,6 +48,20 @@ export default function Reports() {
     dateRange: serverDateRange,
     limit: 500,
   });
+
+  // [Correção M3 — 17/12/2026, NÃO PUBLICADA] Faturamento = pagamentos
+  // confirmados (order_payments de pedidos não cancelados), NÃO a soma dos
+  // total_price de pedidos em qualquer estado. A soma por pedidos continua
+  // a alimentar os gráficos de canal/produto/hora (visão operacional).
+  const { data: confirmedPayments = [] } = useConfirmedPayments({
+    start: serverDateRange.start,
+    end: serverDateRange.end,
+  });
+  const confirmedRevenue = confirmedPayments.reduce((sum, p) => sum + p.amount_paid, 0);
+  const paidOrderCount = new Set(confirmedPayments.map((p) => p.order_id)).size;
+  const confirmedAverageTicket = paidOrderCount > 0 ? confirmedRevenue / paidOrderCount : 0;
+  // A lista de pedidos é truncada em 500 — avisar em vez de somar em silêncio.
+  const ordersTruncated = orders.length >= 500;
 
   const stats = useMemo(() => {
     const completedOrders = orders.filter((o) => o.status !== "cancelled");
@@ -183,6 +198,12 @@ export default function Reports() {
               </Popover>
             </div>
 
+            {ordersTruncated && (
+              <p className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+                Período com muitos pedidos: os gráficos abaixo mostram os 500 pedidos mais recentes do período. O faturamento (pagamentos confirmados) não é afetado por este limite.
+              </p>
+            )}
+
             {/* Summary Cards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Card>
@@ -191,7 +212,8 @@ export default function Reports() {
                   <DollarSign className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">R$ {stats.totalRevenue.toFixed(2)}</div>
+                  <div className="text-2xl font-bold">R$ {confirmedRevenue.toFixed(2)}</div>
+                  <p className="text-xs text-muted-foreground">Somente pagamentos confirmados</p>
                 </CardContent>
               </Card>
               <Card>
@@ -209,7 +231,8 @@ export default function Reports() {
                   <TrendingUp className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">R$ {stats.averageTicket.toFixed(2)}</div>
+                  <div className="text-2xl font-bold">R$ {confirmedAverageTicket.toFixed(2)}</div>
+                  <p className="text-xs text-muted-foreground">Por pedido pago no período</p>
                 </CardContent>
               </Card>
               <Card>
