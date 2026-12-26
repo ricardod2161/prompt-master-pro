@@ -55,64 +55,39 @@ export function useCustomerOrder(tableToken: string) {
 
   const unitId = tableQuery.data?.unit_id;
 
-  // Fetch unit settings (Pix config)
-  const unitSettingsQuery = useQuery({
-    queryKey: ["public-unit-settings", unitId],
+  // Menu, categories and Pix settings come ONLY from the public-table-session
+  // Edge Function (service role, scoped to the table token's unit).
+  // Direct anon reads of products/categories/unit_settings were removed
+  // (isolation fix 26/12/2026) so tenants cannot be enumerated.
+  const menuQuery = useQuery({
+    queryKey: ["public-menu", tableToken],
     queryFn: async () => {
-      if (!unitId) return null;
-      const { data, error } = await supabase
-        .from("unit_settings")
-        .select("pix_key, pix_merchant_name, pix_merchant_city")
-        .eq("unit_id", unitId)
-        .maybeSingle();
+      const { data, error } = await supabase.functions.invoke("public-table-session", {
+        body: { action: "get_menu", tableToken },
+      });
       if (error) throw error;
-      return data;
+      const products = (data?.products ?? []).map((prod: Record<string, unknown>) => ({
+        ...prod,
+        unit_id: unitId,
+        available: true,
+      })) as unknown as Tables<"products">[];
+      const variations: Record<string, Array<Record<string, unknown>>> = {};
+      (data?.products ?? []).forEach((prod: Record<string, unknown>) => {
+        const vars = (prod.product_variations as Array<Record<string, unknown>>) ?? [];
+        variations[prod.id as string] = vars
+          .filter((v) => v.available !== false)
+          .map((v) => ({ ...v, product_id: prod.id }));
+      });
+      return {
+        products,
+        categories: (data?.categories ?? []) as Tables<"categories">[],
+        settings: data?.settings ?? null,
+        variations,
+      };
     },
-    enabled: !!unitId,
-    staleTime: 10 * 60 * 1000,
-    gcTime: 15 * 60 * 1000,
-  });
-
-  // Fetch products for the unit - optimized with longer cache
-  const productsQuery = useQuery({
-    queryKey: ["public-products", unitId],
-    queryFn: async () => {
-      if (!unitId) return [];
-
-      const { data, error } = await supabase
-        .from("products")
-        .select(`*, category:categories(*)`)
-        .eq("unit_id", unitId)
-        .eq("available", true)
-        .order("name");
-
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!unitId,
-    staleTime: 2 * 60 * 1000, // 2 minutes - products can change
-    gcTime: 5 * 60 * 1000, // 5 minutes cache
-  });
-
-  // Fetch categories for the unit - optimized with longer cache
-  const categoriesQuery = useQuery({
-    queryKey: ["public-categories", unitId],
-    queryFn: async () => {
-      if (!unitId) return [];
-
-      const { data, error } = await supabase
-        .from("categories")
-        .select("*")
-        .eq("unit_id", unitId)
-        .eq("active", true)
-        .order("sort_order");
-
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!unitId,
-    staleTime: 5 * 60 * 1000, // 5 minutes - categories rarely change
-    gcTime: 10 * 60 * 1000, // 10 minutes cache
+    enabled: isValidToken && !!unitId,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 5 * 60 * 1000,
   });
 
   // Cart management - memoized callbacks
@@ -263,15 +238,16 @@ export function useCustomerOrder(tableToken: string) {
     tableError: tableQuery.error,
 
     // Products data
-    products: productsQuery.data || [],
-    productsLoading: productsQuery.isLoading,
+    products: menuQuery.data?.products || [],
+    productsLoading: menuQuery.isLoading,
+    productVariations: menuQuery.data?.variations || {},
 
     // Categories data
-    categories: categoriesQuery.data || [],
-    categoriesLoading: categoriesQuery.isLoading,
+    categories: menuQuery.data?.categories || [],
+    categoriesLoading: menuQuery.isLoading,
 
     // Unit settings (Pix)
-    unitSettings: unitSettingsQuery.data,
+    unitSettings: menuQuery.data?.settings,
 
     // Cart management
     cart,

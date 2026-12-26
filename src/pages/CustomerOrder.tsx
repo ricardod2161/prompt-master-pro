@@ -501,7 +501,6 @@ export default function CustomerOrder() {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [cartOpen, setCartOpen] = useState(false);
   const [billOpen, setBillOpen] = useState(false);
-  const [productVariations, setProductVariations] = useState<Record<string, ProductVariation[]>>({});
 
   const {
     table,
@@ -509,6 +508,7 @@ export default function CustomerOrder() {
     tableError,
     products,
     productsLoading,
+    productVariations,
     categories,
     cart,
     addToCart,
@@ -545,26 +545,7 @@ export default function CustomerOrder() {
     resetBillState,
   } = useTableBill(tableToken || "", table?.unit_id);
 
-  // Fetch product variations
-  useEffect(() => {
-    if (products.length > 0) {
-      const productIds = products.map((p) => p.id);
-      supabase
-        .from("product_variations")
-        .select("*")
-        .in("product_id", productIds)
-        .eq("available", true)
-        .order("sort_order")
-        .then(({ data }) => {
-          const map: Record<string, ProductVariation[]> = {};
-          data?.forEach((v: any) => {
-            if (!map[v.product_id]) map[v.product_id] = [];
-            map[v.product_id].push(v);
-          });
-          setProductVariations(map);
-        });
-    }
-  }, [products]);
+  // Variations come embedded in get_menu (public-table-session); no direct anon read.
 
   // Redirect to tracking page when order is successful
   useEffect(() => {
