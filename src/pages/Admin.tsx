@@ -11,6 +11,7 @@ import { AIMetricsPanel } from "@/components/admin/AIMetricsPanel";
 import { AISystemsWalletPanel } from "@/components/admin/AISystemsWalletPanel";
 import { Card } from "@/components/ui/card";
 import { AdminCustomersList } from "@/components/admin/AdminCustomersList";
+import { HealthCheckPanel } from "@/components/admin/HealthCheckPanel";
 import {
   LayoutDashboard,
   Users,
@@ -23,6 +24,7 @@ import {
   UserCheck,
   Bot,
   Wallet,
+  HeartPulse,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -106,7 +108,7 @@ export default function Admin() {
 
       {/* Tabs with premium styling */}
       <Tabs defaultValue="dashboard" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3 md:grid-cols-7 lg:w-auto lg:inline-grid h-auto p-1 bg-muted/50 backdrop-blur">
+        <TabsList className="grid w-full grid-cols-3 md:grid-cols-8 lg:w-auto lg:inline-grid h-auto p-1 bg-muted/50 backdrop-blur">
           {[
             { value: "dashboard", icon: LayoutDashboard, label: "Dashboard" },
             { value: "customers", icon: UserCheck, label: "Clientes" },
@@ -115,6 +117,7 @@ export default function Admin() {
             { value: "wallets", icon: Wallet, label: "Carteiras IA" },
             { value: "ai", icon: Bot, label: "IA" },
             { value: "logs", icon: ScrollText, label: "Logs" },
+            { value: "health", icon: HeartPulse, label: "Saúde" },
           ].map((tab) => (
             <TabsTrigger
               key={tab.value}
@@ -156,6 +159,10 @@ export default function Admin() {
 
         <TabsContent value="logs" className="space-y-4 animate-fade-in">
           <AdminActivityLogs />
+        </TabsContent>
+
+        <TabsContent value="health" className="space-y-4 animate-fade-in">
+          <HealthCheckPanel />
         </TabsContent>
       </Tabs>
     </div>

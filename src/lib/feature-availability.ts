@@ -14,4 +14,6 @@ export const FEATURE_AVAILABILITY = {
   marketingAi: false,
   /** Plano Enterprise comercializável (consenso da equipe: ainda não). */
   enterprisePlan: false,
+  /** Pagamento online de mesa (Stripe). Decisão Ricardo 26/12/2026: desativado até existir repasse por restaurante (Stripe Connect). Cliente paga no caixa/balcão. */
+  tableOnlinePayment: false,
 } as const;

@@ -28,6 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { Tables } from "@/integrations/supabase/types";
 import { useSplitBill, type SplitMethod } from "@/hooks/useSplitBill";
+import { FEATURE_AVAILABILITY } from "@/lib/feature-availability";
 import { PixPaymentCard } from "./PixPaymentCard";
 
 type OrderWithItems = Tables<"orders"> & {
@@ -505,7 +506,9 @@ export const SplitBillSheet = memo(function SplitBillSheet({
                 </div>
               </div>
 
-              {/* Pay Button */}
+              {/* Pagamento online de mesa desativado (decisão 26/12/2026):
+                  sem repasse por restaurante, cliente paga no caixa/balcão. */}
+              {FEATURE_AVAILABILITY.tableOnlinePayment ? (
               <Button
                 className={cn(
                   "w-full h-14 text-base font-bold rounded-xl",
@@ -534,6 +537,12 @@ export const SplitBillSheet = memo(function SplitBillSheet({
                   </>
                 )}
               </Button>
+              ) : (
+                <div className="w-full rounded-xl border border-border/40 bg-muted/40 px-4 py-3 text-center text-sm text-muted-foreground">
+                  Pagamento online indisponível no momento.
+                  <span className="block font-medium text-foreground">Pague no caixa ou no balcão.</span>
+                </div>
+              )}
             </div>
           </SheetFooter>
         )}
