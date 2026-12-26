@@ -1,0 +1,17 @@
+// Disponibilidade real dos recursos que dependem de segredos externos.
+// Fase 1 (26/12/2026): Stripe, Evolution/WhatsApp, OpenAI e ElevenLabs
+// ainda NÃO estão configurados em produção. Enquanto isso, a interface
+// não pode prometer esses recursos como operacionais nem aceitar
+// contratação pública (o checkout cobraria priceIds antigos).
+// Ao fechar cada integração (Fase 2), vire a chave correspondente e
+// reaudite os textos que dependem dela.
+export const FEATURE_AVAILABILITY = {
+  /** Contratação pública de assinatura (Stripe). Bloqueada até o billing fechar. */
+  subscriptionCheckout: false,
+  /** WhatsApp com IA (Evolution + OpenAI). */
+  whatsappAi: false,
+  /** Marketing com IA / voz (OpenAI + ElevenLabs). */
+  marketingAi: false,
+  /** Plano Enterprise comercializável (consenso da equipe: ainda não). */
+  enterprisePlan: false,
+} as const;

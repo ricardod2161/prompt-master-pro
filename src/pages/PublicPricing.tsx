@@ -58,7 +58,7 @@ export default function PublicPricing() {
             </span>
           </h1>
           <p className="text-lg text-muted-foreground">
-            Comece grátis por 14 dias. Sem compromisso. Cancele quando quiser.
+            Contratação online em breve. Fale com a gente para conhecer o sistema em demonstração.
           </p>
         </div>
 

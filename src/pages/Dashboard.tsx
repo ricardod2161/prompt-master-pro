@@ -221,9 +221,9 @@ useEffect(() => {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
-          title="Faturamento"
+          title="Faturamento (pagamentos confirmados)"
           value={formatCurrency(stats.totalRevenue)}
           change={stats.revenueChange}
           icon={DollarSign}
@@ -251,6 +251,16 @@ useEffect(() => {
           loading={loading}
           className="animate-fade-in-up"
           style={{ animationDelay: "0.3s" }}
+        />
+        <StatCard
+          title="Em andamento"
+          value={formatCurrency(stats.inProgressRevenue)}
+          icon={Clock}
+          iconColor="warning"
+          loading={loading}
+          changeLabel="pedidos ativos — ainda não é faturamento"
+          className="animate-fade-in-up"
+          style={{ animationDelay: "0.35s" }}
         />
         <StatCard
           title="Em Preparo"

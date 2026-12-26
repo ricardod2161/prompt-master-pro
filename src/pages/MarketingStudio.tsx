@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ComingSoonBanner } from "@/components/shared/ComingSoonBanner";
+import { FEATURE_AVAILABILITY } from "@/lib/feature-availability";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -281,6 +283,7 @@ export default function MarketingStudio() {
 
   return (
     <div className="space-y-6">
+      {!FEATURE_AVAILABILITY.marketingAi && <ComingSoonBanner feature="O Marketing com IA" />}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <PageHeader
           title="Marketing Studio"

@@ -60,14 +60,18 @@ const paymentLabels: Record<string, string> = {
 // ─── ORDER METRICS ─────────────────────────────────────────────────────────
 
 function OrderMetrics({ orders }: { orders: Order[] }) {
-  // orders here is already filtered to today only
+  // Mesma consulta/estado da lista (base do dia). Faturamento = pagamentos
+  // confirmados (order_payments de pedidos não cancelados), igual ao
+  // Dashboard e a Relatórios — nunca a soma de total_price.
   const metrics = useMemo(() => ({
     total:     orders.length,
     pending:   orders.filter(o => o.status === "pending").length,
     preparing: orders.filter(o => o.status === "preparing").length,
     ready:     orders.filter(o => o.status === "ready").length,
     delivered: orders.filter(o => o.status === "delivered").length,
-    revenue:   orders.filter(o => o.status !== "cancelled").reduce((s, o) => s + o.total_price, 0),
+    revenue:   orders
+      .filter(o => o.status !== "cancelled")
+      .reduce((s, o) => s + (o.order_payments?.reduce((ps, pay) => ps + Number(pay.amount), 0) ?? 0), 0),
   }), [orders]);
 
   return (
@@ -104,7 +108,7 @@ function OrderMetrics({ orders }: { orders: Order[] }) {
       </Card>
       <Card className="bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border-emerald-500/20">
         <CardContent className="p-4">
-          <div className="flex items-center gap-2"><Banknote className="h-4 w-4 text-emerald-600" /><span className="text-xs text-muted-foreground">Faturamento</span></div>
+          <div className="flex items-center gap-2"><Banknote className="h-4 w-4 text-emerald-600" /><span className="text-xs text-muted-foreground">Faturamento (pagamentos confirmados)</span></div>
           <p className="text-lg font-bold mt-1 text-emerald-600">R$ {metrics.revenue.toFixed(2)}</p>
         </CardContent>
       </Card>
@@ -602,15 +606,12 @@ export default function Orders() {
 
   const isMobile = useIsMobile();
 
-  // BUG FIX: separate query for today's metrics (no date filter interference)
-  const { data: todayOrders } = useOrders({ date: new Date(), limit: 500 });
-
-  // Main list query — filtered by user selections
-  const { data: orders, isLoading } = useOrders({
-    status: statusFilter === "all" ? undefined : statusFilter,
-    channel: channelFilter === "all" ? undefined : channelFilter,
-    date: dateFilter,
-  });
+  // Consulta base ÚNICA do dia (hoje ou data escolhida): contadores do topo,
+  // chips e lista derivam todos dela. Antes os contadores usavam uma segunda
+  // consulta com `new Date()` a cada render — a chave mudava sempre, o dado
+  // nunca assentava e os contadores ficavam zerados com pedidos na tela.
+  const baseDate = useMemo(() => dateFilter ?? new Date(), [dateFilter]);
+  const { data: orders, isLoading } = useOrders({ date: baseDate, limit: 500 });
 
   const updateOrderStatus = useUpdateOrderStatus();
   const deleteOrder = useDeleteOrder();
@@ -647,6 +648,8 @@ export default function Orders() {
 
   const filteredOrders = useMemo(() => {
     let list = orders?.filter((order) => {
+      if (statusFilter !== "all" && order.status !== statusFilter) return false;
+      if (channelFilter !== "all" && order.channel !== channelFilter) return false;
       if (!search) return true;
       const q = search.toLowerCase();
       return (
@@ -669,7 +672,7 @@ export default function Orders() {
       });
     }
     return list;
-  }, [orders, search, sort]);
+  }, [orders, search, sort, statusFilter, channelFilter]);
 
   const handleSortToggle = (field: SortField) => {
     setSort(prev => prev?.field === field ? { field, dir: prev.dir === "asc" ? "desc" : "asc" } : { field, dir: "asc" });
@@ -720,8 +723,8 @@ export default function Orders() {
 
   return (
     <div className="space-y-4">
-      {/* Metrics — uses dedicated today query, not affected by user filters */}
-      <OrderMetrics orders={todayOrders || []} />
+      {/* Contadores derivados da mesma consulta base da lista */}
+      <OrderMetrics orders={orders || []} />
       
       {/* Search + date filter row */}
       <div className="flex flex-col sm:flex-row gap-3">

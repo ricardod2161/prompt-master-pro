@@ -17,7 +17,7 @@ const COMPARISON_ROWS: {
   { label: "Cardápio Digital", starter: true, pro: true, enterprise: true },
   { label: "KDS (Cozinha)", starter: true, pro: true, enterprise: true },
   { label: "Módulo Delivery", starter: false, pro: true, enterprise: true },
-  { label: "Integração WhatsApp", starter: false, pro: true, enterprise: true },
+  { label: "Integração WhatsApp (em breve)", starter: false, pro: true, enterprise: true },
   { label: "Relatórios avançados", starter: false, pro: true, enterprise: true },
   { label: "Número de unidades", starter: "1", pro: "1", enterprise: "Até 5 (+R$ 79/unidade extra)" },
   { label: "Implantação", starter: "Guiada passo a passo", pro: "Assistida", enterprise: "Assistida em todas as unidades" },

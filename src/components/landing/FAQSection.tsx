@@ -19,17 +19,17 @@ const FAQ_ITEMS = [
   {
     question: "O pedido pelo QR Code da mesa já está pronto?",
     answer:
-      "O módulo está construído — cada mesa tem seu endereço próprio e o cardápio digital já pode ser consultado pelo celular. A ativação final do pedido direto pelo QR Code depende da publicação das funções de servidor no banco novo, que está em andamento. Na demonstração, mostramos o estado real de cada recurso, sem prometer o que ainda não está no ar.",
+      "Sim. Cada mesa tem seu endereço próprio, o cliente abre o cardápio pelo QR Code, monta o pedido e ele entra na fila da cozinha. Na demonstração, mostramos o estado real de cada recurso, sem prometer o que ainda não está no ar.",
   },
   {
     question: "O estoque baixa automaticamente a cada venda?",
     answer:
-      "Ainda não. Hoje o estoque é controlado por registros de entrada e saída, com alerta de quantidade mínima. A baixa automática na venda, consumindo a ficha técnica dos produtos, está no roteiro de evolução do sistema — preferimos dizer isso com clareza a prometer um recurso que ainda não entregamos.",
+      "Sim, para produtos com ficha técnica cadastrada: a venda baixa os insumos automaticamente e fica registrada no histórico de movimentações, com alerta de quantidade mínima.",
   },
   {
     question: "Como funciona o WhatsApp no sistema?",
     answer:
-      "Nos planos Pro e Enterprise, o WhatsApp do restaurante é conectado ao sistema (via Evolution API): as conversas ficam registradas por unidade e o pedido feito pela conversa entra na mesma fila dos demais canais.",
+      "O WhatsApp com IA está em ativação e entra em breve nos planos Pro e Enterprise: as conversas ficarão registradas por unidade e o pedido feito pela conversa entrará na mesma fila dos demais canais. Hoje ele ainda não está operacional — preferimos dizer isso com clareza.",
   },
   {
     question: "Posso cancelar a qualquer momento?",

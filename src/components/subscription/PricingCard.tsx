@@ -2,6 +2,7 @@ import { Check, Loader2, Star, Zap, Sparkles, Crown, Settings } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SubscriptionTier, TierConfig } from "@/lib/subscription-tiers";
+import { FEATURE_AVAILABILITY } from "@/lib/feature-availability";
 
 interface PricingCardProps {
   tier: SubscriptionTier;
@@ -37,6 +38,10 @@ export function PricingCard({
   isTrialing = false,
 }: PricingCardProps) {
   const isCurrentPlan = currentTier === tier;
+  // Fase 1: contratação bloqueada até o billing Stripe fechar; Enterprise
+  // ainda não é comercializado (consenso da equipe). Preço segue visível.
+  const checkoutBlocked = !FEATURE_AVAILABILITY.subscriptionCheckout;
+  const tierUnavailable = tier === "enterprise" && !FEATURE_AVAILABILITY.enterprisePlan;
   const isPopular = config.popular;
   const Icon = tierIcons[tier];
 
@@ -128,6 +133,10 @@ export function PricingCard({
                 Gerenciar Assinatura
               </>
             )}
+          </Button>
+        ) : checkoutBlocked || tierUnavailable ? (
+          <Button variant="outline" className="w-full gap-2 h-11 font-semibold" disabled>
+            {tierUnavailable ? "Em breve" : "Contratação em breve"}
           </Button>
         ) : (
           <Button

@@ -17,11 +17,12 @@ export default function Terms() {
 
         <article className="prose prose-invert max-w-none">
           <h1>Termos de Uso</h1>
-          <p className="text-muted-foreground">Última atualização: 17/12/2026</p>
+          <p className="text-muted-foreground">Última atualização: 26/12/2026</p>
 
           <p>
             O RestaurantOS é operado por <strong>Paulo Ricardo Dantas de Lima</strong>,
             pessoa física, com sede em Alexandria/RN, Brasil ("nós", "operador").
+            Endereço: Rua Antônio Caetano, nº 215, Alexandria/RN.
             Contato: ricardodelima1988@gmail.com.
           </p>
 
@@ -41,7 +42,7 @@ export default function Terms() {
             <li>Cardápio digital com QR Code</li>
             <li>Gestão de delivery e entregadores</li>
             <li>Controle de estoque e financeiro</li>
-            <li>Integração com WhatsApp para pedidos e notificações</li>
+            <li>Integração com WhatsApp para pedidos e notificações (em ativação — ainda não operacional)</li>
             <li>Relatórios e analytics</li>
           </ul>
 
@@ -69,6 +70,26 @@ export default function Terms() {
             A cobrança é mensal e renovada automaticamente. Você pode cancelar a
             qualquer momento através do portal do cliente, sem multa, mantendo o
             acesso até o fim do período já pago.
+          </p>
+
+          <p>
+            <strong>Estado atual da contratação:</strong> a contratação online de
+            assinaturas está em breve e o plano Enterprise ainda não é
+            comercializado. Recursos marcados como "em breve" (incluindo o
+            WhatsApp com IA) não fazem parte do serviço contratado até serem
+            liberados no painel.
+          </p>
+          <p>
+            <strong>Nota fiscal:</strong> o RestaurantOS não emite NFC-e nem
+            qualquer documento fiscal. A emissão fiscal das vendas é
+            responsabilidade do estabelecimento, com o sistema e o contador
+            que ele escolher.
+          </p>
+          <p>
+            <strong>WhatsApp:</strong> quando liberada, a integração poderá usar
+            sessão não oficial (Evolution API). Existe risco de restrição ou
+            banimento do número pela Meta; recomendamos número dedicado ao
+            restaurante e ciência desse risco antes da ativação.
           </p>
 
           <h2>5. Uso Aceitável</h2>
@@ -112,8 +133,9 @@ export default function Terms() {
           </p>
           <ul>
             <li>O acesso continua até o fim do período pago</li>
-            <li>Seus dados serão mantidos por 30 dias</li>
-            <li>Você pode exportar seus dados antes da exclusão</li>
+            <li>Seus dados serão mantidos por 30 dias após o fim do acesso</li>
+            <li>Você pode solicitar a exportação dos seus dados (pedidos, clientes, produtos e financeiro) em formato legível por máquina, pelo e-mail de contato, antes ou durante esse prazo</li>
+            <li>Encerrado o prazo, os dados são excluídos, salvo os que a lei obriga a guardar (ex.: registros fiscais e de pagamento)</li>
             <li>Não há reembolso proporcional</li>
           </ul>
 

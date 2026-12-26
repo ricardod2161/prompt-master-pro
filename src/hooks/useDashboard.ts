@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUnit } from "@/contexts/UnitContext";
 import { supabase } from "@/integrations/supabase/client";
+import { getDayRangeInTimeZone } from "@/lib/date-range";
 
 export interface DashboardStats {
   totalRevenue: number;
   totalOrders: number;
   averageTicket: number;
   pendingOrders: number;
+  /** Valor dos pedidos ativos (pendente/preparando/pronto) — não é faturamento. */
+  inProgressRevenue: number;
   revenueChange: number;
   ordersChange: number;
   ticketChange: number;
@@ -72,14 +75,6 @@ const channelLabels: Record<string, string> = {
   delivery: "Delivery",
 };
 
-function getDateRange(date: Date) {
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(date);
-  end.setHours(23, 59, 59, 999);
-  return { start: start.toISOString(), end: end.toISOString() };
-}
-
 function calculateChange(current: number, previous: number): number {
   if (previous === 0) return current > 0 ? 100 : 0;
   return ((current - previous) / previous) * 100;
@@ -91,6 +86,7 @@ const defaultDashboard: DashboardData = {
     totalOrders: 0,
     averageTicket: 0,
     pendingOrders: 0,
+    inProgressRevenue: 0,
     revenueChange: 0,
     ordersChange: 0,
     ticketChange: 0,
@@ -113,10 +109,10 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
 
-  const todayRange = getDateRange(today);
-  const yesterdayRange = getDateRange(yesterday);
+  const todayRange = getDayRangeInTimeZone(today);
+  const yesterdayRange = getDayRangeInTimeZone(yesterday);
 
-  const [todayResult, yesterdayResult, cashResult] = await Promise.all([
+  const [todayResult, yesterdayResult, todayPaymentsResult, yesterdayPaymentsResult, cashResult] = await Promise.all([
     supabase
       .from("orders")
       .select("*, order_items(product_name, quantity, total_price)")
@@ -133,6 +129,27 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
       .lte("created_at", yesterdayRange.end)
       .neq("status", "cancelled"),
 
+    // Faturamento = pagamentos confirmados (order_payments de pedidos não
+    // cancelados), mesma lógica de Reports.tsx (M3). Linha em order_payments
+    // só existe após confirmação; não há coluna de status/estorno — pedido
+    // cancelado sai da soma. Estorno parcial ainda não tem registro próprio
+    // (pendência registrada no relatório da Fase 1).
+    supabase
+      .from("order_payments")
+      .select("amount, order_id, orders!inner(unit_id, status)")
+      .eq("orders.unit_id", unitId)
+      .neq("orders.status", "cancelled")
+      .gte("created_at", todayRange.start)
+      .lte("created_at", todayRange.end),
+
+    supabase
+      .from("order_payments")
+      .select("amount, order_id, orders!inner(unit_id, status)")
+      .eq("orders.unit_id", unitId)
+      .neq("orders.status", "cancelled")
+      .gte("created_at", yesterdayRange.start)
+      .lte("created_at", yesterdayRange.end),
+
     supabase
       .from("cash_registers")
       .select("*, cash_movements(*)")
@@ -143,22 +160,31 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
 
   if (todayResult.error) throw todayResult.error;
   if (yesterdayResult.error) throw yesterdayResult.error;
+  if (todayPaymentsResult.error) throw todayPaymentsResult.error;
+  if (yesterdayPaymentsResult.error) throw yesterdayPaymentsResult.error;
 
   const todayOrders = todayResult.data || [];
   const yesterdayOrders = yesterdayResult.data || [];
 
   // Stats
   const validOrders = todayOrders.filter((o) => o.status !== "cancelled");
-  const totalRevenue = validOrders.reduce((sum, o) => sum + Number(o.total_price), 0);
+  const todayPayments = todayPaymentsResult.data || [];
+  const totalRevenue = todayPayments.reduce((sum, p) => sum + Number(p.amount), 0);
+  const paidOrdersCount = new Set(todayPayments.map((p) => p.order_id)).size;
   const totalOrders = validOrders.length;
-  const averageTicket = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+  const averageTicket = paidOrdersCount > 0 ? totalRevenue / paidOrdersCount : 0;
   const pendingOrders = todayOrders.filter(
     (o) => o.status === "pending" || o.status === "preparing"
   ).length;
+  const inProgressRevenue = todayOrders
+    .filter((o) => o.status === "pending" || o.status === "preparing" || o.status === "ready")
+    .reduce((sum, o) => sum + Number(o.total_price), 0);
 
-  const yesterdayRevenue = yesterdayOrders.reduce((sum, o) => sum + Number(o.total_price), 0);
+  const yesterdayPayments = yesterdayPaymentsResult.data || [];
+  const yesterdayRevenue = yesterdayPayments.reduce((sum, p) => sum + Number(p.amount), 0);
   const yesterdayOrdersCount = yesterdayOrders.length;
-  const yesterdayTicket = yesterdayOrdersCount > 0 ? yesterdayRevenue / yesterdayOrdersCount : 0;
+  const yesterdayPaidCount = new Set(yesterdayPayments.map((p) => p.order_id)).size;
+  const yesterdayTicket = yesterdayPaidCount > 0 ? yesterdayRevenue / yesterdayPaidCount : 0;
 
   // Channel distribution
   const channelCounts: Record<string, number> = {};
@@ -233,6 +259,7 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
       totalOrders,
       averageTicket,
       pendingOrders,
+      inProgressRevenue,
       revenueChange: calculateChange(totalRevenue, yesterdayRevenue),
       ordersChange: calculateChange(totalOrders, yesterdayOrdersCount),
       ticketChange: calculateChange(averageTicket, yesterdayTicket),
@@ -267,6 +294,13 @@ export function useDashboard() {
         schema: "public",
         table: "orders",
         filter: `unit_id=eq.${selectedUnit.id}`,
+      }, () => {
+        queryClient.invalidateQueries({ queryKey: ['dashboard', selectedUnit.id] });
+      })
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "order_payments",
       }, () => {
         queryClient.invalidateQueries({ queryKey: ['dashboard', selectedUnit.id] });
       })

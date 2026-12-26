@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { ComingSoonBanner } from "@/components/shared/ComingSoonBanner";
+import { FEATURE_AVAILABILITY } from "@/lib/feature-availability";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -444,6 +446,7 @@ export default function WhatsAppSettings() {
     <SubscriptionGate requiredTier="pro">
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
       <div className="p-4 md:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+        {!FEATURE_AVAILABILITY.whatsappAi && <ComingSoonBanner feature="O WhatsApp com IA" />}
         {/* Header Card */}
         <Card className="border-0 shadow-lg bg-gradient-to-r from-green-600 to-green-500 text-white overflow-hidden relative">
           <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmZmZmYiIGZpbGwtb3BhY2l0eT0iMC4xIj48Y2lyY2xlIGN4PSIzMCIgY3k9IjMwIiByPSIyIi8+PC9nPjwvZz48L3N2Zz4=')] opacity-30" />

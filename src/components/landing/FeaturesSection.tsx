@@ -70,7 +70,7 @@ const FEATURES = [
     description:
       "Conversas do restaurante dentro do sistema, registradas por unidade, com o pedido entrando na mesma fila da cozinha.",
     color: "from-green-400 to-green-600",
-    note: "Disponível nos planos Pro e Enterprise",
+    note: "Em ativação — em breve nos planos Pro e Enterprise",
   },
   {
     icon: BarChart3,

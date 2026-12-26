@@ -48,7 +48,7 @@ export const SUBSCRIPTION_TIERS: Record<SubscriptionTier, TierConfig> = {
     features: [
       "Tudo do Starter",
       "Delivery próprio",
-      "WhatsApp com IA (pedido e atendimento)",
+      "WhatsApp com IA (pedido e atendimento) — em breve",
       "Relatórios avançados",
       "Estoque com ficha técnica",
       "1 unidade",

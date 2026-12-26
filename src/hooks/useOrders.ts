@@ -4,6 +4,7 @@ import { useUnit } from "@/contexts/UnitContext";
 import { useEffect } from "react";
 import type { Tables, Enums } from "@/integrations/supabase/types";
 import { toast } from "@/hooks/use-toast";
+import { getDayRangeInTimeZone } from "@/lib/date-range";
 
 export type Order = Tables<"orders"> & {
   order_items?: Tables<"order_items">[];
@@ -75,11 +76,9 @@ export function useOrders(filters?: {
         q = q.eq("channel", filters.channel);
       }
       if (filters?.date) {
-        const start = new Date(filters.date);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(filters.date);
-        end.setHours(23, 59, 59, 999);
-        q = q.gte("created_at", start.toISOString()).lte("created_at", end.toISOString());
+        // Dia civil no fuso do restaurante, não no do navegador.
+        const { start, end } = getDayRangeInTimeZone(filters.date);
+        q = q.gte("created_at", start).lte("created_at", end);
       } else if (filters?.dateRange) {
         q = q
           .gte("created_at", filters.dateRange.start.toISOString())
