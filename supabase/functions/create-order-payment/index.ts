@@ -13,21 +13,33 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  // [Decisão Ricardo 26/12/2026] Pagamento online de mesa DESATIVADO até
+  // existir repasse por restaurante (Stripe Connect): sem transfer_data o
+  // dinheiro cairia na conta da plataforma. Só religa com
+  // TABLE_ONLINE_PAYMENT_ENABLED=true após Connect fechado e auditado.
+  if (Deno.env.get("TABLE_ONLINE_PAYMENT_ENABLED") !== "true") {
+    return new Response(
+      JSON.stringify({ error: "Pagamento online indisponível no momento. Pague no caixa ou no balcão.", code: "TABLE_ONLINE_PAYMENT_DISABLED" }),
+      { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
   try {
     const { orderId, unitId, trackingToken } = await req.json();
 
-    if (!orderId || !unitId || typeof trackingToken !== "string" || trackingToken.length<16) {
+    if (!orderId || !unitId) {
       return new Response(
         JSON.stringify({ error: "orderId e unitId são obrigatórios" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-    if (!stripeKey) {
+    // [D6 — aprovado 17/12/2026] trackingToken é OBRIGATÓRIO: só quem tem o
+    // código de acompanhamento do pedido pode gerar a cobrança dele.
+    if (!trackingToken || typeof trackingToken !== "string") {
       return new Response(
-        JSON.stringify({ error: "STRIPE_SECRET_KEY não configurada" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ error: "Credencial de acompanhamento obrigatória" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -40,12 +52,13 @@ serve(async (req) => {
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .select(`
-        id, order_number, total_price, delivery_fee, status, tracking_token, created_at, unit_id,
+        id, order_number, total_price, delivery_fee, unit_id,
+        status, tracking_token, created_at,
         order_items (product_name, quantity, unit_price, total_price)
       `)
       .eq("id", orderId)
       .eq("unit_id", unitId)
-      .eq("tracking_token",trackingToken)
+      .eq("tracking_token", trackingToken)
       .single();
 
     if (orderError || !order) {
@@ -57,15 +70,57 @@ serve(async (req) => {
     }
 
     // Additional validation: only allow payment for recent, non-cancelled orders
-    if (order.total_price <= 0 || order.status==="cancelled" || Date.now()-Date.parse(order.created_at)>86400000) {
+    if (order.total_price <= 0) {
       return new Response(
         JSON.stringify({ error: "Pedido com valor inválido" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const {data:receipts,error:receiptError}=await supabase.from("order_payments").select("amount").eq("order_id",order.id).not("confirmed_at","is",null);
-    if(receiptError || (receipts||[]).some(receipt=>Number(receipt.amount)>0)) return new Response(JSON.stringify({error:"Pedido já tem recebimento registrado; consulte o restaurante."}),{status:409,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    // [Correção G2 + D6 — 17/12/2026] Trava de estado/recência/credencial:
+    // antes, qualquer pedido (cancelado, concluído ou já pago) gerava uma nova
+    // sessão de checkout. Agora só pedidos em estado pagável e recentes passam,
+    // e o trackingToken (obrigatório, conferido acima) tem de bater com o do pedido.
+    const PAYABLE_STATUSES = ["pending", "preparing", "ready"];
+    if (!PAYABLE_STATUSES.includes(order.status)) {
+      return new Response(
+        JSON.stringify({ error: "Pedido não está em estado pagável" }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const MAX_ORDER_AGE_MS = 24 * 60 * 60 * 1000;
+    if (Date.now() - new Date(order.created_at).getTime() > MAX_ORDER_AGE_MS) {
+      return new Response(
+        JSON.stringify({ error: "Pedido expirado para pagamento online" }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (!order.tracking_token || trackingToken !== order.tracking_token) {
+      return new Response(
+        JSON.stringify({ error: "Credencial de acompanhamento inválida" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Refuse any already confirmed receipt, not only Stripe sessions.
+    const { data: receipts, error: receiptError } = await supabase
+      .from("order_payments").select("id").eq("order_id", order.id)
+      .not("confirmed_at", "is", null).is("refunded_at", null).limit(1);
+    if (receiptError || (receipts || []).length) {
+      return new Response(JSON.stringify({error:"Pedido já tem recebimento registrado; consulte o restaurante."}),
+        {status:409,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+
+    const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+    if (!stripeKey) {
+      return new Response(
+        JSON.stringify({ error: "STRIPE_SECRET_KEY não configurada" }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     // Get unit name for product description
     const { data: unit } = await supabase
       .from("units")
@@ -101,6 +156,8 @@ serve(async (req) => {
 
     const origin = Deno.env.get("APP_URL") || "https://restaurantos-neon-tau.vercel.app";
 
+    // Idempotency-Key estável por pedido: chamadas repetidas dentro da janela
+    // do Stripe devolvem a MESMA sessão em vez de criar cobranças novas.
     const session = await stripe.checkout.sessions.create({
       line_items: lineItems,
       mode: "payment",
@@ -111,7 +168,9 @@ serve(async (req) => {
         order_number: String(order.order_number),
         unit_id: unitId,
       },
-    },{idempotencyKey:"restaurantos-order-"+order.id+"-"+Math.round(Number(order.total_price)*100)});
+    }, {
+      idempotencyKey: `order-payment-${order.id}`,
+    });
 
     console.log(`[CREATE-ORDER-PAYMENT] Session created for order #${order.order_number}: ${session.id}`);
 

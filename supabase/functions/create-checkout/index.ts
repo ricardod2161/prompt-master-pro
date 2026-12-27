@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
+import { tierPriceIds, extraUnitPriceId, isKnownPriceId, type Tier } from "../_shared/stripe-plans.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,15 +24,41 @@ serve(async (req) => {
   try {
     logStep("Function started");
 
-    const { priceId } = await req.json();
-    const plans:Record<string,{tier:string;amount:number}>={
-      "price_1SwvpCKBKtRrb6BSnwobSyQd":{tier:"starter",amount:9900},
-      "price_1SwvqQKBKtRrb6BSLNrUrF2y":{tier:"pro",amount:19900},
-      "price_1SwvqoKBKtRrb6BSPU4IcDyP":{tier:"enterprise",amount:39900},
-    };
-    if(typeof priceId!=="string" || !Object.hasOwn(plans,priceId))throw new Error("Plano inválido.");
-    const plan=plans[priceId];
-    logStep("Price ID received", { priceId });
+    // [Correção M4 — 17/12/2026, NÃO PUBLICADA] O priceId NUNCA é aceite às cegas:
+    // só os três preços oficiais (fonte: src/lib/subscription-tiers.ts) passam.
+    // O cliente pode enviar { tier } (preferido) ou { priceId } (compatibilidade);
+    // nos dois casos o servidor resolve/valida contra a lista fixa abaixo.
+    // ATENÇÃO: se a tabela de preços mudar (decisão D1 do dono), atualizar AQUI
+    // e em subscription-tiers.ts na mesma alteração.
+    const TIER_PRICE_IDS = tierPriceIds();
+
+    const body = await req.json();
+    const requestedTier = typeof body?.tier === "string" ? body.tier : null;
+    let priceId: string | null = null;
+
+    if (requestedTier) {
+      priceId = Object.hasOwn(TIER_PRICE_IDS,requestedTier) ? TIER_PRICE_IDS[requestedTier as Tier] : null;
+      if (!priceId) {
+        throw new Error("Invalid subscription tier");
+      }
+    } else if (typeof body?.priceId === "string") {
+      if (!isKnownPriceId(body.priceId) || body.priceId === extraUnitPriceId()) {
+        throw new Error("Invalid price ID");
+      }
+      priceId = body.priceId;
+    }
+
+    if (!priceId) {
+      throw new Error("Price ID is required");
+    }
+    const tierName: Tier = (requestedTier as Tier) ??
+      (Object.entries(TIER_PRICE_IDS).find(([, id]) => id === priceId)?.[0] as Tier);
+    const extraUnits = Number(body?.extraUnits ?? 0);
+    if(!Number.isInteger(extraUnits)||extraUnits<0||extraUnits>20)throw new Error("Quantidade de unidades extras inválida");
+    if (extraUnits > 0 && !extraUnitPriceId()) {
+      throw new Error("Unidade extra ainda não configurada");
+    }
+    logStep("Price ID validated", { priceId, requestedTier, extraUnits });
 
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
@@ -60,8 +87,14 @@ serve(async (req) => {
 
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
 
-    const price=await stripe.prices.retrieve(priceId);
-    if(!price.active||price.currency!=="brl"||price.unit_amount!==plan.amount||price.recurring?.interval!=="month"||price.recurring.interval_count!==1)throw new Error("Preço comercial não validado. Entre em contato com o suporte.");
+    const amounts: Record<Tier,number>={starter:9900,pro:19900,enterprise:39900};
+    const verifyPrice=async(id:string,amount:number)=>{
+      const p=await stripe.prices.retrieve(id);
+      if(!p.active||p.currency!=="brl"||p.unit_amount!==amount||p.recurring?.interval!=="month"||p.recurring.interval_count!==1)throw new Error("Preço comercial não validado. Entre em contato com o suporte.");
+    };
+    await verifyPrice(priceId,amounts[tierName]);
+    if(extraUnits>0)await verifyPrice(extraUnitPriceId()!,7900);
+
     // Check if customer already exists
     const customers = await stripe.customers.list({ email: userEmail, limit: 1 });
     let customerId: string | undefined;
@@ -93,31 +126,31 @@ serve(async (req) => {
       }
     }
 
-    const origin=Deno.env.get("APP_URL")||"https://restaurantos-neon-tau.vercel.app";
+    const origin = Deno.env.get("APP_URL") || "https://restaurantos-neon-tau.vercel.app";
 
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
       customer_email: customerId ? undefined : userEmail,
       line_items: [
-        {
-          price: priceId,
-          quantity: 1,
-        },
+        { price: priceId, quantity: 1 },
+        ...(extraUnits > 0
+          ? [{ price: extraUnitPriceId()!, quantity: extraUnits }]
+          : []),
       ],
+      client_reference_id: claimsData.claims.sub as string,
+      metadata: { user_id: claimsData.claims.sub as string, tier: tierName },
       mode: "subscription",
       subscription_data: {
         trial_period_days: 14,
-        metadata:{user_id:claimsData.claims.sub,tier:plan.tier},
+        metadata: { user_id: claimsData.claims.sub as string, tier: tierName },
       },
       success_url: `${origin}/subscription-success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/pricing`,
-      client_reference_id:claimsData.claims.sub,
-      metadata:{user_id:claimsData.claims.sub,tier:plan.tier},
       allow_promotion_codes: true,
       billing_address_collection: "required",
     });
 
-    logStep("Checkout session created", { sessionId: session.id, url: session.url });
+    logStep("Checkout session created", { sessionId: session.id });
 
     return new Response(JSON.stringify({ url: session.url }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
