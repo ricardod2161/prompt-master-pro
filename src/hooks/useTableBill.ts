@@ -16,12 +16,14 @@ export function useTableBill(tableToken: string, unitId: string | undefined) {
   const ordersQuery = useQuery({
     queryKey: ["table-bill", tableToken],
     queryFn: async () => {
-      if (!tableToken) return [];
+      if (!tableToken) throw new Error("Mesa inválida");
       const { data, error } = await supabase.functions.invoke("public-table-session", {
         body: { action: "get_bill", tableToken },
       });
       if (error) throw error;
-      return (data?.orders ?? []) as OrderWithItems[];
+      const payments = (data?.payments ?? []) as { amount: number; status: string }[];
+      const paid = payments.filter(p => p.status === "confirmed").reduce((sum,p) => sum + Math.round(p.amount*100),0);
+      return { orders: (data?.orders ?? []) as OrderWithItems[], paid: paid/100 };
     },
     enabled: !!tableToken,
     staleTime: 30 * 1000,
@@ -30,15 +32,15 @@ export function useTableBill(tableToken: string, unitId: string | undefined) {
 
   // Calculate totals
   const billTotal = useMemo(() => {
-    return (ordersQuery.data || []).reduce((sum, order) => sum + order.total_price, 0);
+    return (ordersQuery.data?.orders || []).reduce((sum, order) => sum + order.total_price, 0);
   }, [ordersQuery.data]);
 
   const ordersCount = useMemo(() => {
-    return (ordersQuery.data || []).length;
+    return (ordersQuery.data?.orders || []).length;
   }, [ordersQuery.data]);
 
   const itemsCount = useMemo(() => {
-    return (ordersQuery.data || []).reduce((sum, order) => {
+    return (ordersQuery.data?.orders || []).reduce((sum, order) => {
       return sum + order.order_items.reduce((itemSum, item) => itemSum + item.quantity, 0);
     }, 0);
   }, [ordersQuery.data]);
@@ -51,9 +53,14 @@ export function useTableBill(tableToken: string, unitId: string | undefined) {
       }
 
       setClosingBill(true);
+      const current = await ordersQuery.refetch();
+      if (current.error || !current.data || current.data.paid > 0 || current.data.orders.length !== ordersCount ||
+          current.data.orders.some(o => !ordersQuery.data?.orders.some(item => item.id === o.id && item.total_price === o.total_price))) {
+        throw new Error("Conta alterada. Confira o saldo da mesa.");
+      }
 
       // Get customer name from most recent order
-      const orders = ordersQuery.data || [];
+      const orders = ordersQuery.data?.orders || [];
       const customerName = orders.find(o => o.customer_name)?.customer_name || "Cliente";
 
       // Call edge function to send consolidated bill via WhatsApp
@@ -82,15 +89,8 @@ export function useTableBill(tableToken: string, unitId: string | undefined) {
         },
       });
 
-      if (error) {
-        console.error("Error sending bill notification:", error);
-      }
-
-      // Orders are only completed and the table only freed by the server, after
-      // an operator (or a verified Stripe webhook) confirms the payments.
-      const orderIds = orders.map((o) => o.id);
-
-      return { success: true, ordersCompleted: orderIds.length };
+      if (error || data?.success !== true) throw new Error("Não foi possível enviar o resumo.");
+      return { success: true };
     },
     onSuccess: () => {
       setBillClosed(true);
@@ -114,7 +114,8 @@ export function useTableBill(tableToken: string, unitId: string | undefined) {
   }, []);
 
   return {
-    orders: ordersQuery.data || [],
+    orders: ordersQuery.data?.orders || [],
+    paidAmount: ordersQuery.data?.paid ?? 0,
     ordersLoading: ordersQuery.isLoading,
     ordersError: ordersQuery.error,
     billTotal,

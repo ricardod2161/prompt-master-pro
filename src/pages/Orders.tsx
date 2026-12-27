@@ -1,3 +1,6 @@
+import { TablePaymentButton } from "@/components/tables/TablePaymentButton";
+import { useConfirmedPayments } from "@/hooks/useConfirmedPayments";
+import { getDayRangeInTimeZone } from "@/lib/date-range";
 import { useState, useMemo, useEffect } from "react";
 import { format, formatDistanceToNow, differenceInMinutes } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -59,20 +62,17 @@ const paymentLabels: Record<string, string> = {
 
 // ─── ORDER METRICS ─────────────────────────────────────────────────────────
 
-function OrderMetrics({ orders }: { orders: Order[] }) {
-  // Mesma consulta/estado da lista (base do dia). Faturamento = pagamentos
-  // confirmados (order_payments de pedidos não cancelados), igual ao
-  // Dashboard e a Relatórios — nunca a soma de total_price.
+function OrderMetrics({ orders, baseDate }: { orders: Order[]; baseDate: Date }) {
+  const range = getDayRangeInTimeZone(baseDate);
+  const receipts = useConfirmedPayments({ start: new Date(range.start), end: new Date(range.end) });
   const metrics = useMemo(() => ({
     total:     orders.length,
     pending:   orders.filter(o => o.status === "pending").length,
     preparing: orders.filter(o => o.status === "preparing").length,
     ready:     orders.filter(o => o.status === "ready").length,
     delivered: orders.filter(o => o.status === "delivered").length,
-    revenue:   orders
-      .filter(o => o.status !== "cancelled")
-      .reduce((s, o) => s + (o.order_payments?.filter(pay=>pay.confirmed_at!==null).reduce((ps, pay) => ps + Number(pay.amount), 0) ?? 0), 0),
-  }), [orders]);
+    revenue: receipts.data?.reduce((sum, entry) => sum + Number(entry.amount_paid), 0),
+  }), [orders, receipts.data]);
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -109,7 +109,7 @@ function OrderMetrics({ orders }: { orders: Order[] }) {
       <Card className="bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border-emerald-500/20">
         <CardContent className="p-4">
           <div className="flex items-center gap-2"><Banknote className="h-4 w-4 text-emerald-600" /><span className="text-xs text-muted-foreground">Faturamento (pagamentos confirmados)</span></div>
-          <p className="text-lg font-bold mt-1 text-emerald-600">R$ {metrics.revenue.toFixed(2)}</p>
+          <p className="text-lg font-bold mt-1 text-emerald-600">{metrics.revenue == null ? (receipts.isError ? "Indisponível" : "…") : "R$ " + metrics.revenue.toFixed(2).replace(".",",")}</p>
         </CardContent>
       </Card>
     </div>
@@ -397,7 +397,11 @@ function OrderDetailsModal({
                 {order.payment_method&&<div className="flex justify-between text-sm"><span>Forma escolhida</span><span>{paymentLabels[order.payment_method]||order.payment_method}</span></div>}
                 {confirmed.map(payment=><div key={payment.id} className="flex justify-between text-sm"><span>{paymentLabels[payment.method]||payment.method} · recebido</span><span>R$ {Number(payment.amount).toFixed(2)}</span></div>)}
                 {order.order_payments?.some(p=>p.confirmed_at===null)&&<p className="text-xs text-orange-600">Registro anterior aguardando conferência. Não incluído no faturamento.</p>}
-                {order.channel==="table"?<p className="text-sm text-muted-foreground">Confira o recebimento no fechamento da mesa.</p>:<>
+                {order.channel==="table"?order.status === "completed" ? <p>Conta encerrada</p> :
+                  order.status === "cancelled" ? <p>Pedido cancelado</p> :
+                  order.table_id && order.table && order.session_id ?
+                    <TablePaymentButton tableId={order.table_id} number={order.table.number} sessionId={order.session_id} onSettled={onClose} /> :
+                    <p>Confira a conta em Mesas.</p>:<>
                   <div className="flex justify-between text-sm font-semibold"><span>Saldo a receber</span><span>R$ {due.toFixed(2)}</span></div>
                   {due>0&&order.status!=="cancelled"&&!editingPayment&&<Button className="w-full" size="sm" onClick={()=>setEditingPayment(true)}>Registrar recebimento</Button>}
                   {editingPayment&&due>0&&<div className="space-y-2">
@@ -421,7 +425,7 @@ function OrderDetailsModal({
             )}
             
             {/* Status buttons */}
-            <section className="space-y-3 pt-2">
+            {order.status !== "completed" && <section className="space-y-3 pt-2">
               <div className="text-sm font-medium">Alterar Status</div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(["pending", "preparing", "ready", "delivered", "cancelled"] as OrderStatus[]).map((status) => {
@@ -450,7 +454,7 @@ function OrderDetailsModal({
                   <span>Cliente será notificado via WhatsApp quando marcar como Pronto</span>
                 </p>
               )}
-            </section>
+            </section>}
           </div>
         </div>
         
@@ -695,7 +699,7 @@ export default function Orders() {
   return (
     <div className="space-y-4">
       {/* Contadores derivados da mesma consulta base da lista */}
-      <OrderMetrics orders={orders || []} />
+      <OrderMetrics orders={orders || []} baseDate={baseDate} />
       
       {/* Search + date filter row */}
       <div className="flex flex-col sm:flex-row gap-3">

@@ -52,6 +52,7 @@ export function useOrders(filters?: {
   date?: Date;
   dateRange?: { start: Date; end: Date };
   limit?: number;
+  openTableOrders?: boolean;
 }) {
   const { selectedUnit } = useUnit();
   const queryClient = useQueryClient();
@@ -74,6 +75,9 @@ export function useOrders(filters?: {
         .order("created_at", { ascending: false })
         .limit(filters?.limit ?? 200);
 
+      if (filters?.openTableOrders) {
+        q = q.eq("channel", "table").in("status", ["pending", "preparing", "ready", "delivered"]).not("session_id","is",null);
+      }
       if (filters?.status) {
         q = q.eq("status", filters.status);
       }

@@ -499,6 +499,7 @@ export default function CustomerOrder() {
   // Use table bill hook
   const {
     orders: tableBillOrders,
+    paidAmount,
     billTotal,
     ordersCount,
     itemsCount: billItemsCount,
@@ -878,6 +879,7 @@ export default function CustomerOrder() {
           }
         }}
         orders={tableBillOrders}
+        paidAmount={paidAmount}
         billTotal={billTotal}
         ordersCount={ordersCount}
         itemsCount={billItemsCount}

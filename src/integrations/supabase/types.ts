@@ -402,7 +402,7 @@ export type Database = {
           confirmed_by: string | null
           created_at: string
           customer_name: string | null
-          customer_phone: string
+          customer_phone: string | null
           id: string
           idempotency_key: string | null
           is_legacy: boolean
@@ -422,7 +422,7 @@ export type Database = {
           confirmed_by?: string | null
           created_at?: string
           customer_name?: string | null
-          customer_phone: string
+          customer_phone?: string | null
           id?: string
           idempotency_key?: string | null
           is_legacy?: boolean
@@ -441,7 +441,7 @@ export type Database = {
           confirmed_by?: string | null
           created_at?: string
           customer_name?: string | null
-          customer_phone?: string
+          customer_phone?: string | null
           id?: string
           idempotency_key?: string | null
           is_legacy?: boolean
@@ -2284,6 +2284,11 @@ export type Database = {
       }
     }
     Functions: {
+      table_checkout_summary: { Args: { _table_id: string }; Returns: Json }
+      receive_table_payment: {
+        Args: { _table_id: string; _session_id: string; _expected_cents: number; _amount_cents: number; _method: string; _request_id: string }
+        Returns: Json
+      }
       add_inventory_movement: {
         Args: {
           _created_by?: string

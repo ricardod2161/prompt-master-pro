@@ -1,3 +1,4 @@
+import { TablePaymentButton } from "@/components/tables/TablePaymentButton";
 import { useState, useMemo, useCallback } from "react";
 import { 
   QrCode, Plus, Trash2, Eye, Users, Clock, UtensilsCrossed, 
@@ -101,7 +102,7 @@ function TableMetrics({ tables, totalRevenue, avgOccupiedTime }: {
     { label: "Livres", value: metrics.free.toString(), icon: Users, color: "text-emerald-500", bgColor: "bg-emerald-500/10" },
     { label: "Ocupadas", value: metrics.occupied.toString(), icon: UtensilsCrossed, color: "text-blue-500", bgColor: "bg-blue-500/10" },
     { label: "Aguardando", value: metrics.pending.toString(), icon: Clock, color: "text-amber-500", bgColor: "bg-amber-500/10" },
-    { label: "Receita Ativa", value: `R$ ${totalRevenue.toFixed(2)}`, icon: DollarSign, color: "text-primary", bgColor: "bg-primary/10" },
+    { label: "Consumo em aberto", value: `R$ ${totalRevenue.toFixed(2)}`, icon: DollarSign, color: "text-primary", bgColor: "bg-primary/10" },
     { label: "Tempo Médio", value: avgOccupiedTime, icon: Timer, color: "text-violet-500", bgColor: "bg-violet-500/10" },
   ];
 
@@ -293,7 +294,7 @@ function TableCard({
                   )}>
                     {activeOrders[0].status === "pending" ? "Pendente" : 
                      activeOrders[0].status === "preparing" ? "Preparando" : 
-                     activeOrders[0].status === "ready" ? "Pronto" : activeOrders[0].status}
+                     activeOrders[0].status === "ready" ? "Pronto" : activeOrders[0].status === "delivered" ? "Entregue" : activeOrders[0].status}
                   </Badge>
                 </div>
               </>
@@ -325,6 +326,11 @@ function TableCard({
           </div>
         )}
 
+        {ordersCount > 0 && (
+          <div className="mb-2">
+            <TablePaymentButton tableId={table.id} number={table.number} sessionId={activeOrders[0].session_id} />
+          </div>
+        )}
         {/* Action Buttons */}
         <div className="flex gap-2 flex-wrap opacity-90 group-hover:opacity-100 transition-opacity">
           {/* + Pedido button — always visible */}
@@ -346,7 +352,7 @@ function TableCard({
             <TooltipContent>Novo pedido no PDV para esta mesa</TooltipContent>
           </Tooltip>
 
-          {status !== "free" && onRelease && (
+          {status !== "free" && ordersCount === 0 && onRelease && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -395,7 +401,7 @@ function TableCard({
                     onViewOrders?.();
                   }}
                 >
-                  <Receipt className="h-4 w-4" />
+                  <Receipt className="h-4 w-4" /><span className="sr-only">Ver conta da mesa {table.number}</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Ver Conta</TooltipContent>
@@ -688,7 +694,7 @@ export function BillSheetWrapper({
   unitId: string | undefined;
   pixConfig?: { pix_key?: string | null; pix_merchant_name?: string | null; pix_merchant_city?: string | null } | null;
 }) {
-  const { orders, billTotal, ordersCount, itemsCount, closeBill, closingBill, billClosed, resetBillState } = useTableBill(table.public_token, unitId);
+  const { orders, billTotal, paidAmount, ordersCount, itemsCount, closeBill, closingBill, billClosed, resetBillState } = useTableBill(table.public_token, unitId);
 
   // Normalize pixConfig to match TableBillSheet's required type
   const normalizedPixConfig = pixConfig?.pix_key
@@ -707,10 +713,12 @@ export function BillSheetWrapper({
         if (!v) resetBillState();
       }}
       orders={orders}
+      paidAmount={paidAmount}
       billTotal={billTotal}
       ordersCount={ordersCount}
       itemsCount={itemsCount}
       tableNumber={table.number}
+      staffTableId={table.id}
       tableToken={table.public_token}
       unitId={unitId}
       onCloseBill={closeBill}
@@ -777,8 +785,8 @@ function StatusFilterChips({
 export default function Tables() {
   const navigate = useNavigate();
   const { data: tables = [], isLoading, refetch } = useTables();
-  // Only fetch today's active orders to avoid historical data polluting the active orders map
-  const { data: orders = [] } = useOrders({ date: new Date() });
+  // Open table orders can cross midnight and stay payable after delivery.
+  const { data: orders = [], refetch: refreshOrders } = useOrders({ openTableOrders: true, limit: 1000 });
   const { selectedUnit } = useUnit();
   const createTable = useCreateTable();
   const deleteTable = useDeleteTable();
@@ -819,7 +827,7 @@ export default function Tables() {
   const tableOrdersMap = useMemo(() => {
     const map = new Map<string, OrderWithItems[]>();
     orders
-      .filter(o => o.table_id && o.status !== "delivered" && o.status !== "cancelled" && o.status !== "completed")
+      .filter(o => o.table_id && o.status !== "cancelled" && o.status !== "completed")
       .forEach(order => {
         if (order.table_id) {
           const existing = map.get(order.table_id) || [];
@@ -993,7 +1001,7 @@ export default function Tables() {
                 <Button 
                   variant="outline" 
                   size="icon" 
-                  onClick={() => refetch()}
+                  onClick={() => { void refetch(); void refreshOrders(); }}
                   className="h-9 w-9"
                 >
                   <RefreshCw className="h-4 w-4" />
@@ -1128,6 +1136,7 @@ export default function Tables() {
       {/* Bill Sheet — uses real useTableBill hook */}
       {billSheetTable && (
         <BillSheetWrapper
+          key={billSheetTable.id}
           table={billSheetTable}
           open={billSheetOpen}
           onOpenChange={setBillSheetOpen}

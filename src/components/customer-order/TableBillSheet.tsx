@@ -1,3 +1,5 @@
+import { TablePaymentButton } from "@/components/tables/TablePaymentButton";
+import { money } from "@/lib/table-payment";
 import { useState, useMemo, memo, useCallback, useEffect } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -35,6 +37,8 @@ type OrderWithItems = Tables<"orders"> & {
 };
 
 interface TableBillSheetProps {
+  staffTableId?: string;
+  paidAmount?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orders: OrderWithItems[];
@@ -203,9 +207,9 @@ const BillClosedSuccess = memo(function BillClosedSuccess({
           </div>
         </div>
       </div>
-      <h3 className="text-xl font-bold mb-2">Conta Fechada!</h3>
+      <h3 className="text-xl font-bold mb-2">Resumo enviado</h3>
       <p className="text-sm text-muted-foreground max-w-[280px] mb-2">
-        Enviamos o resumo da sua conta com o código Pix para seu WhatsApp. 
+        O resumo foi enviado pelo WhatsApp. O pagamento ainda precisa ser confirmado no caixa. 
       </p>
       <p className="text-xs text-muted-foreground mb-6">
         Obrigado pela preferência! Esta janela fechará automaticamente.
@@ -222,6 +226,8 @@ export const TableBillSheet = memo(function TableBillSheet({
   onOpenChange,
   orders,
   billTotal,
+  paidAmount = 0,
+  staffTableId,
   ordersCount,
   itemsCount,
   tableNumber,
@@ -232,6 +238,7 @@ export const TableBillSheet = memo(function TableBillSheet({
   billClosed,
   pixConfig,
 }: TableBillSheetProps) {
+  const dueCents = Math.max(0, Math.round(billTotal * 100) - Math.round(paidAmount * 100));
   const [phone, setPhone] = useState("");
   const [showPhoneInput, setShowPhoneInput] = useState(false);
   const [showSplitBill, setShowSplitBill] = useState(false);
@@ -271,7 +278,7 @@ export const TableBillSheet = memo(function TableBillSheet({
       toast.success("Conta enviada para seu WhatsApp!");
     } catch (error) {
       console.error("Error closing bill:", error);
-      toast.error("Erro ao fechar conta. Tente novamente.");
+      toast.error("Não foi possível enviar o resumo. Confira a conta e o telefone.");
     }
   };
 
@@ -320,17 +327,17 @@ export const TableBillSheet = memo(function TableBillSheet({
                 ))}
 
                 {/* Pix Payment */}
-                {pixConfig?.pix_key && billTotal > 0 && (
+                {pixConfig?.pix_key && dueCents > 0 && (
                   <PixPaymentCard
                     pixKey={pixConfig.pix_key}
                     merchantName={pixConfig.pix_merchant_name || "RESTAURANTE"}
                     merchantCity={pixConfig.pix_merchant_city || "BRASIL"}
-                    amount={billTotal}
+                    amount={dueCents / 100}
                   />
                 )}
 
                 {/* Phone input for closing bill */}
-                {showPhoneInput && (
+                {showPhoneInput && paidAmount === 0 && (
                   <div className="glass rounded-2xl p-4 space-y-3 border border-primary/30 animate-fade-in">
                     <div className="flex items-center gap-2">
                       <MessageCircle className="h-4 w-4 text-primary" />
@@ -379,13 +386,18 @@ export const TableBillSheet = memo(function TableBillSheet({
                 </div>
               </div>
 
+              {paidAmount > 0 && <div className="space-y-1 text-sm">
+                <div className="flex justify-between">Já recebido <span>{money(Math.round(paidAmount*100))}</span></div>
+                <div className="flex justify-between font-semibold">Saldo <span>{money(dueCents)}</span></div>
+              </div>}
+              {staffTableId && <TablePaymentButton tableId={staffTableId} number={tableNumber} onSettled={() => onOpenChange(false)} />}
               {/* Action Buttons */}
               <div className="flex gap-3">
                 {/* Split Bill Button */}
                 <Button
                   variant="outline"
                   className={cn(
-                    "flex-1 h-14 text-base font-bold rounded-xl",
+                    "flex-1 h-12 text-sm font-bold rounded-xl px-2",
                     "border-2 border-border/50 transition-all duration-300",
                     "hover:border-primary hover:bg-primary/5"
                   )}
@@ -397,10 +409,10 @@ export const TableBillSheet = memo(function TableBillSheet({
                   Dividir
                 </Button>
 
-                {/* Close Bill Button */}
-                <Button
+                {/* The WhatsApp service quotes the gross total. Never send it after a partial payment. */}
+                {paidAmount === 0 && <Button
                   className={cn(
-                    "flex-1 h-14 text-base font-bold rounded-xl",
+                    "flex-1 h-12 text-sm font-bold rounded-xl px-2",
                     "bg-gradient-to-r from-primary to-primary/90",
                     "shadow-lg shadow-primary/25 transition-all duration-300",
                     "hover:shadow-xl hover:shadow-primary/30"
@@ -411,21 +423,21 @@ export const TableBillSheet = memo(function TableBillSheet({
                 >
                   {closingBill ? (
                     <>
-                      <Loader2 className="h-5 w-5 mr-3 animate-spin" />
+                      <Loader2 className="h-5 w-5 mr-1 animate-spin" />
                       Enviando...
                     </>
                   ) : showPhoneInput ? (
                     <>
-                      <CheckCircle2 className="h-5 w-5 mr-3" />
-                      Confirmar
+                      <CheckCircle2 className="h-4 w-4 mr-1" />
+                      Enviar
                     </>
                   ) : (
                     <>
-                      <Receipt className="h-5 w-5 mr-3" />
-                      Fechar
+                      <Receipt className="h-4 w-4 mr-1" />
+                      Enviar resumo
                     </>
                   )}
-                </Button>
+                </Button>}
               </div>
             </div>
           </SheetFooter>
