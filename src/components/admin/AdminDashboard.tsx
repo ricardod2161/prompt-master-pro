@@ -7,15 +7,14 @@ import {
   DollarSign, 
   TrendingUp, 
   Clock,
-  ArrowUpRight,
-  ArrowDownRight,
   Sparkles,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { SUBSCRIPTION_TIERS } from "@/lib/subscription-tiers";
 
 export function AdminDashboard() {
-  const { data: stats, isLoading } = useAdminStats();
+  const { data: stats, isLoading, isError, refetch } = useAdminStats();
 
   if (isLoading) {
     return (
@@ -34,6 +33,8 @@ export function AdminDashboard() {
     );
   }
 
+  if (isError || !stats) return <Card className="p-6"><p className="font-medium text-destructive">Não foi possível carregar os indicadores reais.</p><button className="mt-3 underline text-sm" onClick={() => void refetch()}>Tentar novamente</button></Card>;
+
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat("pt-BR", {
       style: "currency",
@@ -49,16 +50,14 @@ export function AdminDashboard() {
       gradient: "from-blue-500 to-cyan-500",
       bgGradient: "from-blue-500/10 to-cyan-500/10",
       iconBg: "bg-blue-500",
-      trend: { value: 12, up: true },
     },
     {
-      title: "Unidades Ativas",
+      title: "Unidades cadastradas",
       value: stats?.totalUnits || 0,
       icon: Building2,
       gradient: "from-green-500 to-emerald-500",
       bgGradient: "from-green-500/10 to-emerald-500/10",
       iconBg: "bg-green-500",
-      trend: { value: 5, up: true },
     },
     {
       title: "Total de Pedidos",
@@ -67,16 +66,14 @@ export function AdminDashboard() {
       gradient: "from-orange-500 to-amber-500",
       bgGradient: "from-orange-500/10 to-amber-500/10",
       iconBg: "bg-orange-500",
-      trend: { value: 23, up: true },
     },
     {
-      title: "Receita Total",
+      title: "Recebimentos dos restaurantes",
       value: formatCurrency(stats?.totalRevenue || 0),
       icon: DollarSign,
       gradient: "from-emerald-500 to-green-600",
       bgGradient: "from-emerald-500/10 to-green-600/10",
       iconBg: "bg-emerald-500",
-      trend: { value: 8, up: true },
       isFormatted: true,
     },
     {
@@ -86,20 +83,18 @@ export function AdminDashboard() {
       gradient: "from-purple-500 to-violet-500",
       bgGradient: "from-purple-500/10 to-violet-500/10",
       iconBg: "bg-purple-500",
-      trend: { value: 3, up: false },
     },
     {
-      title: "MRR Estimado",
+      title: "MRR estimado (Stripe ativo)",
       value: formatCurrency(
-        (stats?.subscriptionsByTier.starter || 0) * 99.9 +
-        (stats?.subscriptionsByTier.pro || 0) * 199.9 +
-        (stats?.subscriptionsByTier.enterprise || 0) * 399.9
+        (stats?.subscriptionsByTier.starter || 0) * SUBSCRIPTION_TIERS.starter.price +
+        (stats?.subscriptionsByTier.pro || 0) * SUBSCRIPTION_TIERS.pro.price +
+        (stats?.subscriptionsByTier.enterprise || 0) * SUBSCRIPTION_TIERS.enterprise.price + (stats?.extraUnits || 0) * 79
       ),
       icon: TrendingUp,
       gradient: "from-cyan-500 to-blue-500",
       bgGradient: "from-cyan-500/10 to-blue-500/10",
       iconBg: "bg-cyan-500",
-      trend: { value: 15, up: true },
       isFormatted: true,
     },
   ];
@@ -146,20 +141,6 @@ export function AdminDashboard() {
                   {card.isFormatted ? card.value : card.value.toLocaleString("pt-BR")}
                 </p>
                 
-                {/* Trend indicator */}
-                <div className={cn(
-                  "flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full",
-                  card.trend.up 
-                    ? "bg-green-500/10 text-green-500" 
-                    : "bg-red-500/10 text-red-500"
-                )}>
-                  {card.trend.up ? (
-                    <ArrowUpRight className="h-3 w-3" />
-                  ) : (
-                    <ArrowDownRight className="h-3 w-3" />
-                  )}
-                  {card.trend.value}%
-                </div>
               </div>
             </CardContent>
           </Card>
@@ -173,7 +154,7 @@ export function AdminDashboard() {
         <CardHeader className="relative">
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-yellow-500" />
-            <CardTitle className="text-lg">Distribuição de Assinaturas</CardTitle>
+            <CardTitle className="text-lg">Assinaturas ativas vinculadas ao Stripe</CardTitle>
           </div>
         </CardHeader>
         <CardContent className="relative">
@@ -182,21 +163,21 @@ export function AdminDashboard() {
               { 
                 name: "Starter", 
                 count: stats?.subscriptionsByTier.starter || 0,
-                price: "R$ 99,90",
+                price: formatCurrency(SUBSCRIPTION_TIERS.starter.price),
                 gradient: "from-blue-500 to-cyan-500",
                 bgGradient: "from-blue-500/10 to-cyan-500/10",
               },
               { 
                 name: "Pro", 
                 count: stats?.subscriptionsByTier.pro || 0,
-                price: "R$ 199,90",
+                price: formatCurrency(SUBSCRIPTION_TIERS.pro.price),
                 gradient: "from-purple-500 to-pink-500",
                 bgGradient: "from-purple-500/10 to-pink-500/10",
               },
               { 
                 name: "Enterprise", 
                 count: stats?.subscriptionsByTier.enterprise || 0,
-                price: "R$ 399,90",
+                price: formatCurrency(SUBSCRIPTION_TIERS.enterprise.price),
                 gradient: "from-amber-500 to-orange-500",
                 bgGradient: "from-amber-500/10 to-orange-500/10",
               },
@@ -227,16 +208,17 @@ export function AdminDashboard() {
             ))}
           </div>
           
+          <p className="text-sm text-muted-foreground mt-4">Planos ativos manuais: {stats.manualActivePlans} · Testes: {stats.trialPlans} · Unidades extras de assinaturas ativas: {stats.extraUnits}</p>
           {/* Total MRR */}
           <div className="mt-6 p-4 rounded-xl bg-gradient-to-r from-primary/5 to-primary/10 border border-primary/20">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Receita Recorrente Mensal</p>
+                <p className="text-sm text-muted-foreground">MRR estimado a preço de tabela</p>
                 <p className="text-2xl font-bold text-primary">
                   {formatCurrency(
-                    (stats?.subscriptionsByTier.starter || 0) * 99.9 +
-                    (stats?.subscriptionsByTier.pro || 0) * 199.9 +
-                    (stats?.subscriptionsByTier.enterprise || 0) * 399.9
+                    (stats?.subscriptionsByTier.starter || 0) * SUBSCRIPTION_TIERS.starter.price +
+                    (stats?.subscriptionsByTier.pro || 0) * SUBSCRIPTION_TIERS.pro.price +
+                    (stats?.subscriptionsByTier.enterprise || 0) * SUBSCRIPTION_TIERS.enterprise.price + (stats?.extraUnits || 0) * 79
                   )}
                 </p>
               </div>

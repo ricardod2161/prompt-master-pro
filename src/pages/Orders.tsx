@@ -456,7 +456,7 @@ function OrderDetailsModal({
         
         {/* Fixed Footer */}
         <div className="flex-shrink-0 border-t bg-card px-4 py-3 sm:px-6 sm:py-4 flex gap-2">
-          {(order.status === "delivered" || order.status === "completed" || order.status === "cancelled") && (
+          {order.status === "cancelled" && order.channel !== "table" && !order.order_payments?.some(p => p.confirmed_at || p.refunded_at || p.stripe_session_id) && (
             <Button variant="destructive" className="h-10 sm:h-11" onClick={() => onDelete(order)} disabled={isDeleting}>
               <Trash2 className="h-4 w-4 mr-2" />
               {isDeleting ? "Excluindo..." : "Excluir"}
@@ -828,7 +828,7 @@ export default function Orders() {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir Pedido #{orderToDelete?.order_number}</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação não pode ser desfeita. O pedido de R$ {orderToDelete?.total_price.toFixed(2)} será removido permanentemente.
+              Somente pedidos cancelados sem histórico de recebimento podem ser excluídos. Esta ação remove o pedido permanentemente.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

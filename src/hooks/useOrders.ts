@@ -273,7 +273,7 @@ export function useUpdateKitchenStatus() {
         .update({ kitchen_status: status })
         .eq("id", itemId);
 
-      if (error) throw error;
+      if (error) throw new Error(error.message.includes("ORDER_HISTORY_PROTECTED") ? "Pedido com histórico protegido. Apenas pedidos cancelados, fora de mesa e sem recebimento podem ser excluídos." : error.message);
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ["orders"] });
