@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { tierFromPriceId, extraUnitPriceId, type Tier } from "../_shared/stripe-plans.ts";
 
 // Stripe posts server-to-server: no CORS, no JWT — only signature validation.
 serve(async (req) => {
@@ -78,7 +79,118 @@ serve(async (req) => {
     return ok(body);
   };
 
+
+  // ---- Assinatura -> owner_plans (Fase 2) ----
+  // Só este webhook escreve owner_plans. Idempotência pelo ledger
+  // stripe_claim_event (acima); fora de ordem pelo event.created gravado.
+  const STATUS_MAP: Record<string, string> = {
+    trialing: "trialing", active: "active", past_due: "past_due",
+    unpaid: "past_due", canceled: "canceled", incomplete: "incomplete",
+    incomplete_expired: "canceled", paused: "past_due",
+  };
+
+  const applySubscription = async (
+    sub: Stripe.Subscription,
+    userIdHint: string | null,
+  ): Promise<"applied" | "stale" | "no_user" | "error"> => {
+    const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
+    let userId = userIdHint ?? (sub.metadata?.user_id as string | undefined) ?? null;
+
+    if (!userId) {
+      const { data } = await admin.from("owner_plans").select("user_id")
+        .eq("stripe_subscription_id", sub.id).maybeSingle();
+      userId = data?.user_id ?? null;
+    }
+    if (!userId && customerId) {
+      const { data } = await admin.from("owner_plans").select("user_id")
+        .eq("stripe_customer_id", customerId).maybeSingle();
+      userId = data?.user_id ?? null;
+    }
+    if (!userId) return "no_user";
+
+    const { data: current } = await admin.from("owner_plans")
+      .select("tier, stripe_event_created_at").eq("user_id", userId).maybeSingle();
+    if (current && Number(current.stripe_event_created_at ?? 0) > event.created) return "stale";
+
+    let tier: Tier | null = (sub.metadata?.tier as Tier | undefined) ?? null;
+    let extraUnits = 0;
+    for (const item of sub.items?.data ?? []) {
+      const priceId = item.price?.id;
+      const t = tierFromPriceId(priceId);
+      if (t) tier = t;
+      if (priceId && priceId === extraUnitPriceId()) extraUnits = item.quantity ?? 0;
+    }
+    if (!tier) tier = (current?.tier as Tier | undefined) ?? "starter";
+
+    const periodEnd = (sub as unknown as { current_period_end?: number }).current_period_end;
+    const { error } = await admin.from("owner_plans").upsert({
+      user_id: userId,
+      tier,
+      status: STATUS_MAP[sub.status] ?? "incomplete",
+      extra_units: extraUnits,
+      stripe_customer_id: customerId ?? null,
+      stripe_subscription_id: sub.id,
+      stripe_event_created_at: event.created,
+      current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "user_id" });
+    return error ? "error" : "applied";
+  };
+
+  const handleSubscriptionEvent = async (): Promise<Response> => {
+    if (event.type === "checkout.session.completed") {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (session.mode !== "subscription") return await finish("not_subscription", { ignored: true });
+      const subId = typeof session.subscription === "string"
+        ? session.subscription : session.subscription?.id;
+      if (!subId) return await finish("missing_subscription", { noSubscription: true });
+      const sub = await stripe.subscriptions.retrieve(subId);
+      const userId = session.client_reference_id ?? session.metadata?.user_id ?? null;
+      const r = await applySubscription(sub, userId);
+      if (r === "error") return await retry("owner_plans write failed");
+      return await finish(`subscription_${r}`, { subscription: r });
+    }
+    if (event.type.startsWith("customer.subscription.")) {
+      const sub = event.data.object as Stripe.Subscription;
+      const r = await applySubscription(sub, null);
+      if (r === "error") return await retry("owner_plans write failed");
+      if (r === "no_user") return await finish("subscription_no_user", { noUser: true });
+      return await finish(`subscription_${r}`, { subscription: r });
+    }
+    if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
+      const invoice = event.data.object as Stripe.Invoice;
+      const subId = typeof (invoice as unknown as { subscription?: string | { id: string } }).subscription === "string"
+        ? (invoice as unknown as { subscription: string }).subscription
+        : (invoice as unknown as { subscription?: { id: string } }).subscription?.id;
+      if (!subId) return await finish("invoice_no_subscription", { ignored: true });
+      const sub = await stripe.subscriptions.retrieve(subId);
+      // invoice.payment_failed: status do Stripe já reflete past_due; se
+      // ainda vier active, força past_due sem apagar dados.
+      if (event.type === "invoice.payment_failed" && sub.status === "active") {
+        (sub as unknown as { status: string }).status = "past_due";
+      }
+      const r = await applySubscription(sub, null);
+      if (r === "error") return await retry("owner_plans write failed");
+      if (r === "no_user") return await finish("invoice_no_user", { noUser: true });
+      return await finish(`invoice_${r}`, { subscription: r });
+    }
+    return await finish("ignored_event_type", { ignored: true });
+  };
+
   try {
+    const subscriptionEvents = new Set([
+      "customer.subscription.created",
+      "customer.subscription.updated",
+      "customer.subscription.deleted",
+      "invoice.paid",
+      "invoice.payment_failed",
+    ]);
+    if (subscriptionEvents.has(event.type)) return await handleSubscriptionEvent();
+    if (event.type === "checkout.session.completed" &&
+        (event.data.object as Stripe.Checkout.Session).mode === "subscription") {
+      return await handleSubscriptionEvent();
+    }
+
     const handled = new Set([
       "checkout.session.completed",
       "checkout.session.async_payment_succeeded",
