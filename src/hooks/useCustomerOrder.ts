@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { isValidTableToken } from "@/lib/table-token";
 
 export type CartItem = {
   product: Tables<"products">;
@@ -31,11 +32,8 @@ export function useCustomerOrder(tableToken: string) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(null);
   const [changeFor, setChangeFor] = useState<string>("");
 
-  // Only the revocable public token is accepted (never the internal UUID)
-  const isValidToken = useMemo(
-    () => typeof tableToken === "string" && tableToken.length >= 16 && /^[a-f0-9]+$/i.test(tableToken),
-    [tableToken],
-  );
+  // Validate the URL format; the Edge Function verifies the exact public token.
+  const isValidToken = isValidTableToken(tableToken);
 
   // Fetch table via public edge function (no direct table access for anon)
   const tableQuery = useQuery({
