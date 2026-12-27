@@ -693,19 +693,19 @@ serve(async (req) => {
         let stripeUrl: string | null = null;
         try {
           const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-          if (stripeKey) {
+          if (stripeKey && order.channel !== "table" && order.payment_method === "credit" && order.tracking_token) {
             const paymentResponse = await fetch(`${supabaseUrl}/functions/v1/create-order-payment`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${supabaseAnon}`,
               },
-              body: JSON.stringify({ orderId: order.id, unitId }),
+              body: JSON.stringify({ orderId: order.id, unitId, trackingToken:order.tracking_token }),
             });
             if (paymentResponse.ok) {
               const paymentData = await paymentResponse.json();
               stripeUrl = paymentData.url;
-              console.log("Stripe payment link generated:", stripeUrl);
+              console.log("Stripe payment link generated");
             }
           }
         } catch (e) {

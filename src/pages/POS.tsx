@@ -23,9 +23,14 @@ import { useTables } from "@/hooks/useTables";
 import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
+import { useUnitSettings } from "@/hooks/useUnitSettings";
+import { ItemChoiceDialog } from "@/components/orders/ItemChoiceDialog";
+import { active, isSplit, menuPrice, type ItemChoice, type MenuVariation } from "@/lib/pizza-options";
 
 interface CartItem {
   product: Product;
+  key: string;
+  choice: ItemChoice;
   quantity: number;
   notes?: string;
   editingNote?: boolean;
@@ -67,6 +72,7 @@ interface CartPanelProps {
   cart: CartItem[];
   cartTotal: number;
   totalItems: number;
+  deliveryFee:number;
   onUpdateQty: (id: string, delta: number) => void;
   onRemove: (id: string) => void;
   onToggleNote: (id: string) => void;
@@ -78,7 +84,7 @@ interface CartPanelProps {
 }
 
 function CartPanel({
-  cart, cartTotal, totalItems,
+  cart, cartTotal, totalItems, deliveryFee,
   onUpdateQty, onRemove, onToggleNote, onChangeNote, onCheckout,
   recentOrders, recentOpen, onToggleRecent,
 }: CartPanelProps) {
@@ -109,27 +115,27 @@ function CartPanel({
             <ScrollArea className="flex-1 -mx-1 px-1">
               <div className="space-y-2">
                 {cart.map((item) => (
-                  <div key={item.product.id} className="rounded-lg bg-background/50 border border-border/30 overflow-hidden">
+                  <div key={item.key} className="rounded-lg bg-background/50 border border-border/30 overflow-hidden">
                     <div className="flex items-center gap-2 p-2">
                       {/* Qty controls */}
                       <div className="flex items-center gap-1 shrink-0">
                         <Button variant="outline" size="icon" className="h-6 w-6 rounded-full"
-                          onClick={() => onUpdateQty(item.product.id, -1)}>
+                          onClick={() => onUpdateQty(item.key, -1)}>
                           <Minus className="h-3 w-3" />
                         </Button>
                         <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
                         <Button variant="outline" size="icon" className="h-6 w-6 rounded-full"
-                          onClick={() => onUpdateQty(item.product.id, 1)}>
+                          onClick={() => onUpdateQty(item.key, 1)}>
                           <Plus className="h-3 w-3" />
                         </Button>
                       </div>
                       {/* Info */}
                       <div className="flex-1 min-w-0">
-                        <p className="font-medium text-xs truncate">{item.product.name}</p>
+                        <p className="font-medium text-xs truncate">{item.product.name}{item.choice.label ? " · "+item.choice.label : ""}</p>
                         <p className="text-xs text-muted-foreground">
-                          {formatCurrency(item.product.price)} ×{item.quantity} ={" "}
+                          {formatCurrency(item.choice.price)} ×{item.quantity} ={" "}
                           <span className="text-foreground font-semibold">
-                            {formatCurrency(item.product.price * item.quantity)}
+                            {formatCurrency(item.choice.price * item.quantity)}
                           </span>
                         </p>
                       </div>
@@ -137,11 +143,11 @@ function CartPanel({
                       <div className="flex items-center gap-0.5 shrink-0">
                         <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground"
                           title="Adicionar observação"
-                          onClick={() => onToggleNote(item.product.id)}>
+                          onClick={() => onToggleNote(item.key)}>
                           <Pencil className="h-3 w-3" />
                         </Button>
                         <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10"
-                          onClick={() => onRemove(item.product.id)}>
+                          onClick={() => onRemove(item.key)}>
                           <Trash2 className="h-3 w-3" />
                         </Button>
                       </div>
@@ -153,8 +159,8 @@ function CartPanel({
                           autoFocus
                           placeholder="Ex: sem cebola, bem passado..."
                           value={item.notes || ""}
-                          onChange={(e) => onChangeNote(item.product.id, e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") onToggleNote(item.product.id); }}
+                          onChange={(e) => onChangeNote(item.key, e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") onToggleNote(item.key); }}
                           className="h-7 text-xs bg-background/80"
                         />
                       </div>
@@ -173,6 +179,7 @@ function CartPanel({
             <Separator className="my-3" />
 
             <div className="space-y-3">
+              {deliveryFee>0&&<div className="flex justify-between text-sm"><span>Taxa de entrega</span><span>{formatCurrency(deliveryFee)}</span></div>}
               <div className="flex justify-between text-lg font-bold">
                 <span>Total</span>
                 <span className="text-primary">{formatCurrency(cartTotal)}</span>
@@ -238,6 +245,8 @@ export default function POS() {
   const { data: products, isLoading: productsLoading } = useProducts();
   const { data: categories } = useCategories();
   const { data: tables } = useTables();
+  const { settings } = useUnitSettings();
+  const [choosing,setChoosing]=useState<Product|null>(null);
   const createOrder = useCreateOrder();
 
   // Today's recent orders for the sidebar panel
@@ -261,6 +270,8 @@ export default function POS() {
   const [orderNotes, setOrderNotes]               = useState("");
   const [paymentMethod, setPaymentMethod]         = useState<PaymentMethod>("cash");
   const [cashReceived, setCashReceived]           = useState("");
+  const [deliveryAddress,setDeliveryAddress]=useState("");
+  const [received,setReceived]=useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -293,9 +304,10 @@ export default function POS() {
     });
   }, [products, search, selectedCategory]);
 
-  const cartTotal = useMemo(() =>
-    cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
-  [cart]);
+  const variants=useMemo(()=>Object.fromEntries((products||[]).map(p=>[p.id,p.product_variations||[]])) as Record<string,MenuVariation[]>,[products]);
+  const subtotal = useMemo(()=>Math.round(cart.reduce((sum,item)=>sum+item.choice.price*item.quantity,0)*100)/100,[cart]);
+  const deliveryFee=channel==="delivery" && cart.length ? Number(settings?.delivery_fee||0):0;
+  const cartTotal=Math.round((subtotal+deliveryFee)*100)/100;
 
   const totalItems = useMemo(() =>
     cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -309,7 +321,7 @@ export default function POS() {
   // Cart item in-grid badge
   const cartMap = useMemo(() => {
     const m: Record<string, number> = {};
-    cart.forEach((i) => { m[i.product.id] = i.quantity; });
+    cart.forEach((i) => { m[i.product.id] = (m[i.product.id]||0)+i.quantity; });
     return m;
   }, [cart]);
 
@@ -324,34 +336,32 @@ export default function POS() {
   const freeTables = selectableTables;
 
   // ── Cart actions ────────────────────────────────────────────────────────────
-  const addToCart = useCallback((product: Product) => {
-    setCart((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id);
-      if (existing) {
-        return prev.map((i) =>
-          i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
-  }, []);
+  const addChosen = useCallback((product: Product,choice:ItemChoice) => {
+    const key=[product.id,choice.variationId||"",...(choice.halfVariationIds||[]),choice.price].join(":");
+    setCart(prev=>prev.some(i=>i.key===key)?prev.map(i=>i.key===key?{...i,quantity:i.quantity+1}:i):[...prev,{product,choice,key,quantity:1}]);
+    setChoosing(null);
+  },[]);
+  const addToCart = useCallback((product:Product)=>{
+    if ((product.product_variations||[]).length || isSplit(product) || product.is_variable_price) setChoosing(product);
+    else addChosen(product,{label:"",price:menuPrice(product,channel==="delivery")});
+  },[channel,addChosen]);
 
   const updateQuantity = useCallback((productId: string, delta: number) => {
     setCart((prev) =>
       prev
-        .map((i) => i.product.id === productId ? { ...i, quantity: Math.max(0, i.quantity + delta) } : i)
+        .map((i) => i.key === productId ? { ...i, quantity: Math.max(0, i.quantity + delta) } : i)
         .filter((i) => i.quantity > 0)
     );
   }, []);
 
   const removeFromCart = useCallback((productId: string) => {
-    setCart((prev) => prev.filter((i) => i.product.id !== productId));
+    setCart((prev) => prev.filter((i) => i.key !== productId));
   }, []);
 
   const toggleNoteEdit = useCallback((productId: string) => {
     setCart((prev) =>
       prev.map((i) =>
-        i.product.id === productId ? { ...i, editingNote: !i.editingNote } : i
+        i.key === productId ? { ...i, editingNote: !i.editingNote } : i
       )
     );
   }, []);
@@ -359,7 +369,7 @@ export default function POS() {
   const changeNote = useCallback((productId: string, note: string) => {
     setCart((prev) =>
       prev.map((i) =>
-        i.product.id === productId ? { ...i, notes: note } : i
+        i.key === productId ? { ...i, notes: note } : i
       )
     );
   }, []);
@@ -374,6 +384,7 @@ export default function POS() {
     setOrderNotes("");
     setPaymentMethod("cash");
     setCashReceived("");
+    setDeliveryAddress(""); setReceived(false);
     setSelectedTable("");
   }, []);
 
@@ -384,15 +395,21 @@ export default function POS() {
         customer_name:  customerName || undefined,
         customer_phone: customerPhone || undefined,
         notes:          orderNotes   || undefined,
+        delivery_address: channel==="delivery" ? deliveryAddress.trim() : undefined,
+        payment_method: paymentMethod,
+        change_for: paymentMethod==="cash" && cashReceived ? Number(cashReceived.replace(",",".")) : undefined,
+        expected_total: cartTotal,
         table_id:       channel === "table" ? selectedTable : undefined,
         items: cart.map((item) => ({
           product_id:   item.product.id,
           product_name: item.product.name,
           quantity:     item.quantity,
-          unit_price:   item.product.price,
+          unit_price:   item.choice.price,
+          variation_id: item.choice.variationId,
+          half_variation_ids: item.choice.halfVariationIds,
           notes:        item.notes,
         })),
-        payments: [{ method: paymentMethod, amount: cartTotal }],
+        payments: received && channel!=="table" ? [{ method: paymentMethod, amount: cartTotal }] : [],
       });
       resetCheckout();
       // Brief flash on the title with order number
@@ -402,11 +419,13 @@ export default function POS() {
     }
   };
 
-  const canCheckout = cart.length > 0 && !(channel === "table" && !selectedTable) && !createOrder.isPending;
+  const deliveryValid=channel!=="delivery" || (settings?.delivery_enabled===true && subtotal>=Number(settings?.min_delivery_order||0) && deliveryAddress.trim().length>=5);
+  const cashValid=paymentMethod!=="cash" || (received ? Number(cashReceived.replace(",","."))>=cartTotal : !cashReceived || Number(cashReceived.replace(",","."))>=cartTotal);
+  const canCheckout=cart.length>0 && !(channel==="table"&&!selectedTable) && deliveryValid && cashValid && !createOrder.isPending;
 
   // ── Shared cart panel props ──────────────────────────────────────────────────
   const cartPanelProps: CartPanelProps = {
-    cart, cartTotal, totalItems,
+    cart, cartTotal, totalItems, deliveryFee,
     onUpdateQty:    updateQuantity,
     onRemove:       removeFromCart,
     onToggleNote:   toggleNoteEdit,
@@ -450,7 +469,9 @@ export default function POS() {
             {CHANNELS.map(({ value, label, icon: Icon }) => (
               <button
                 key={value}
-                onClick={() => { setChannel(value); setSelectedTable(""); }}
+                disabled={cart.length>0 && channel!==value}
+                title={cart.length>0&&channel!==value?"Esvazie o carrinho para alterar a modalidade e recalcular os preços":undefined}
+                onClick={() => { setChannel(value); setSelectedTable(""); setReceived(false); }}
                 className={cn(
                   "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border transition-all",
                   channel === value
@@ -561,7 +582,7 @@ export default function POS() {
                         <p className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">{product.description}</p>
                       )}
                       <p className={cn("font-bold mt-1", qtyInCart > 0 ? "text-primary" : "text-foreground")}>
-                        {formatCurrency(product.price)}
+                        {(product.product_variations||[]).length ? "A partir de "+formatCurrency(Math.min(...active(product.product_variations).map(v=>menuPrice(v,channel==="delivery")).concat(menuPrice(product,channel==="delivery")))) : formatCurrency(menuPrice(product,channel==="delivery"))}
                       </p>
                       {product.category && (
                         <Badge variant="secondary" className="mt-1 text-[10px] py-0">
@@ -614,6 +635,8 @@ export default function POS() {
         </SheetContent>
       </Sheet>
 
+      {choosing&&<ItemChoiceDialog key={choosing.id} product={choosing} products={products||[]} variants={variants} rule={settings?.pizza_half_price_rule||"predefined"} delivery={channel==="delivery"} allowVariable onClose={()=>setChoosing(null)} onChoose={choice=>addChosen(choosing,choice)}/>}
+
       {/* ── Checkout Dialog ── */}
       <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
         <DialogContent className="sm:max-w-lg glass max-h-[90vh] overflow-y-auto">
@@ -632,16 +655,17 @@ export default function POS() {
             {/* Order summary */}
             <div className="rounded-lg bg-muted/30 border border-border/30 divide-y divide-border/30">
               {cart.map((item) => (
-                <div key={item.product.id} className="flex justify-between items-center px-3 py-1.5 text-sm">
+                <div key={item.key} className="flex justify-between items-center px-3 py-1.5 text-sm">
                   <span className="text-muted-foreground">
-                    {item.quantity}× {item.product.name}
+                    {item.quantity}× {item.product.name}{item.choice.label ? " · "+item.choice.label : ""}
                     {item.notes && <span className="block text-[11px] italic text-muted-foreground/70">↳ {item.notes}</span>}
                   </span>
                   <span className="font-semibold shrink-0 ml-2">
-                    {formatCurrency(item.product.price * item.quantity)}
+                    {formatCurrency(item.choice.price * item.quantity)}
                   </span>
                 </div>
               ))}
+              {channel==="delivery"&&<div className="flex justify-between px-3 py-2 text-sm"><span>Taxa de entrega</span><span>{formatCurrency(deliveryFee)}</span></div>}
               <div className="flex justify-between items-center px-3 py-2 font-bold">
                 <span>Total</span>
                 <span className="text-primary text-lg">{formatCurrency(cartTotal)}</span>
@@ -670,10 +694,12 @@ export default function POS() {
               </div>
             </div>
 
+            {channel==="table" ? <p className="text-sm text-muted-foreground">Pedido de mesa: o recebimento será confirmado no fechamento da conta.</p> : <label className="flex gap-2 items-start rounded-lg border p-3 text-sm"><input type="checkbox" className="mt-1" checked={received} onChange={e=>setReceived(e.target.checked)}/><span>Confirmo que recebi o pagamento. Desmarcado: pedido a receber.</span></label>}
+            {channel==="delivery"&&<div className="space-y-2"><Label>Endereço completo da entrega</Label><Textarea value={deliveryAddress} onChange={e=>setDeliveryAddress(e.target.value)} placeholder="Rua, número, bairro e referência" />{settings?.delivery_enabled!==true&&<p className="text-destructive text-sm">Delivery desabilitado.</p>}{subtotal<Number(settings?.min_delivery_order||0)&&<p className="text-destructive text-sm">Pedido mínimo: {formatCurrency(Number(settings?.min_delivery_order||0))}</p>}</div>}
             {/* Cash change calculator */}
             {paymentMethod === "cash" && (
               <div className="animate-fade-in-up space-y-2 rounded-xl bg-muted/30 border border-border/30 p-3">
-                <Label className="text-sm">Valor recebido</Label>
+                <Label className="text-sm">{received ? "Valor recebido" : "Troco para (opcional)"}</Label>
                 <div className="flex items-center gap-3">
                   <div className="relative flex-1">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">R$</span>

@@ -10,6 +10,8 @@ export type CartItem = {
   variationName?: string;
   variationPrice?: number;
   variationId?: string;
+  halfVariationIds?: [string,string];
+  key:string;
 };
 
 export type CustomerInfo = {
@@ -91,41 +93,14 @@ export function useCustomerOrder(tableToken: string) {
   });
 
   // Cart management - memoized callbacks
-  const addToCart = useCallback((product: Tables<"products">, quantity: number = 1, notes?: string, variationName?: string, variationPrice?: number, variationId?: string) => {
-    setCart((prev) => {
-      const cartKey = variationName ? `${product.id}_${variationName}` : product.id;
-      const existing = prev.find((item) => {
-        const itemKey = item.variationName ? `${item.product.id}_${item.variationName}` : item.product.id;
-        return itemKey === cartKey;
-      });
-      if (existing) {
-        return prev.map((item) => {
-          const itemKey = item.variationName ? `${item.product.id}_${item.variationName}` : item.product.id;
-          return itemKey === cartKey
-            ? { ...item, quantity: item.quantity + quantity, notes: notes || item.notes }
-            : item;
-        });
-      }
-      return [...prev, { product, quantity, notes, variationName, variationPrice, variationId }];
-    });
-  }, []);
-
-  const updateCartItemQuantity = useCallback((productId: string, quantity: number) => {
-    if (quantity <= 0) {
-      setCart((prev) => prev.filter((item) => item.product.id !== productId));
-    } else {
-      setCart((prev) =>
-        prev.map((item) =>
-          item.product.id === productId ? { ...item, quantity } : item
-        )
-      );
-    }
-  }, []);
-
-  const removeFromCart = useCallback((productId: string) => {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId));
-  }, []);
-
+  const addToCart=useCallback((product:Tables<"products">,quantity=1,notes?:string,variationName?:string,variationPrice?:number,variationId?:string,halfVariationIds?:[string,string])=>{
+    const key=[product.id,variationId||"",...(halfVariationIds||[]),variationName||""].join(":");
+    setCart(prev=>prev.some(i=>i.key===key)?prev.map(i=>i.key===key?{...i,quantity:i.quantity+quantity}:i):[...prev,{product,quantity,notes,variationName,variationPrice,variationId,halfVariationIds,key}]);
+  },[]);
+  const updateCartItemQuantity=useCallback((key:string,quantity:number)=>{
+    setCart(prev=>quantity<=0?prev.filter(i=>i.key!==key):prev.map(i=>i.key===key?{...i,quantity}:i));
+  },[]);
+  const removeFromCart=useCallback((key:string)=>setCart(prev=>prev.filter(i=>i.key!==key)),[]);
   const clearCart = useCallback(() => {
     setCart([]);
   }, []);
@@ -169,6 +144,7 @@ export function useCustomerOrder(tableToken: string) {
           items: cart.map((item) => ({
             product_id: item.product.id,
             variation_id: item.variationId ?? null,
+            half_variation_ids:item.halfVariationIds??null,
             quantity: item.quantity,
             notes: item.notes ?? null,
           })),

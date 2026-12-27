@@ -158,7 +158,7 @@ serve(async (req) => {
           .order("sort_order"),
         admin
           .from("unit_settings")
-          .select("pix_key, pix_merchant_name, pix_merchant_city")
+          .select("pix_key, pix_merchant_name, pix_merchant_city, pizza_half_price_rule")
           .eq("unit_id", table.unit_id)
           .maybeSingle(),
       ]);

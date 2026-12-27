@@ -112,7 +112,7 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
   const todayRange = getDayRangeInTimeZone(today);
   const yesterdayRange = getDayRangeInTimeZone(yesterday);
 
-  const [todayResult, yesterdayResult, todayPaymentsResult, yesterdayPaymentsResult, cashResult] = await Promise.all([
+  const [todayResult, yesterdayResult, todayPaymentsResult, yesterdayPaymentsResult, todayBillsResult,yesterdayBillsResult,cashResult] = await Promise.all([
     supabase
       .from("orders")
       .select("*, order_items(product_name, quantity, total_price)")
@@ -139,29 +139,33 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
       .select("amount, order_id, orders!inner(unit_id, status)")
       .eq("orders.unit_id", unitId)
       .neq("orders.status", "cancelled")
-      .gte("created_at", todayRange.start)
-      .lte("created_at", todayRange.end),
+      .gte("confirmed_at", todayRange.start)
+      .lte("confirmed_at", todayRange.end),
 
     supabase
       .from("order_payments")
       .select("amount, order_id, orders!inner(unit_id, status)")
       .eq("orders.unit_id", unitId)
       .neq("orders.status", "cancelled")
-      .gte("created_at", yesterdayRange.start)
-      .lte("created_at", yesterdayRange.end),
+      .gte("confirmed_at", yesterdayRange.start)
+      .lte("confirmed_at", yesterdayRange.end),
 
+    supabase.from("bill_payments").select("amount,session_id,table_id").eq("unit_id",unitId).eq("status","confirmed").gte("confirmed_at",todayRange.start).lte("confirmed_at",todayRange.end),
+    supabase.from("bill_payments").select("amount,session_id,table_id").eq("unit_id",unitId).eq("status","confirmed").gte("confirmed_at",yesterdayRange.start).lte("confirmed_at",yesterdayRange.end),
     supabase
       .from("cash_registers")
       .select("*, cash_movements(*)")
       .eq("unit_id", unitId)
       .is("closed_at", null)
-      .maybeSingle(),
+      .order("opened_at",{ascending:false}).limit(1).maybeSingle(),
   ]);
 
   if (todayResult.error) throw todayResult.error;
   if (yesterdayResult.error) throw yesterdayResult.error;
   if (todayPaymentsResult.error) throw todayPaymentsResult.error;
   if (yesterdayPaymentsResult.error) throw yesterdayPaymentsResult.error;
+  if(todayBillsResult.error)throw todayBillsResult.error;
+  if(yesterdayBillsResult.error)throw yesterdayBillsResult.error;
 
   const todayOrders = todayResult.data || [];
   const yesterdayOrders = yesterdayResult.data || [];
@@ -169,8 +173,9 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
   // Stats
   const validOrders = todayOrders.filter((o) => o.status !== "cancelled");
   const todayPayments = todayPaymentsResult.data || [];
-  const totalRevenue = todayPayments.reduce((sum, p) => sum + Number(p.amount), 0);
-  const paidOrdersCount = new Set(todayPayments.map((p) => p.order_id)).size;
+  const todayBills=todayBillsResult.data||[];
+  const totalRevenue = todayPayments.reduce((sum, p) => sum + Number(p.amount), 0)+todayBills.reduce((sum,p)=>sum+Number(p.amount),0);
+  const paidOrdersCount = new Set(todayPayments.map((p) => p.order_id)).size+new Set(todayBills.map(p=>p.session_id||p.table_id)).size;
   const totalOrders = validOrders.length;
   const averageTicket = paidOrdersCount > 0 ? totalRevenue / paidOrdersCount : 0;
   const pendingOrders = todayOrders.filter(
@@ -181,9 +186,10 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
     .reduce((sum, o) => sum + Number(o.total_price), 0);
 
   const yesterdayPayments = yesterdayPaymentsResult.data || [];
-  const yesterdayRevenue = yesterdayPayments.reduce((sum, p) => sum + Number(p.amount), 0);
+  const yesterdayBills=yesterdayBillsResult.data||[];
+  const yesterdayRevenue = yesterdayPayments.reduce((sum, p) => sum + Number(p.amount), 0)+yesterdayBills.reduce((sum,p)=>sum+Number(p.amount),0);
   const yesterdayOrdersCount = yesterdayOrders.length;
-  const yesterdayPaidCount = new Set(yesterdayPayments.map((p) => p.order_id)).size;
+  const yesterdayPaidCount = new Set(yesterdayPayments.map((p) => p.order_id)).size+new Set(yesterdayBills.map(p=>p.session_id||p.table_id)).size;
   const yesterdayTicket = yesterdayPaidCount > 0 ? yesterdayRevenue / yesterdayPaidCount : 0;
 
   // Channel distribution

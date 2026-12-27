@@ -1,4 +1,6 @@
 import { useState, useMemo, memo, useCallback, useEffect } from "react";
+import { ItemChoiceDialog } from "@/components/orders/ItemChoiceDialog";
+import { isSplit, type MenuVariation } from "@/lib/pizza-options";
 import { useParams, useNavigate } from "react-router-dom";
 import { useCustomerOrder, CartItem } from "@/hooks/useCustomerOrder";
 import { useTableBill } from "@/hooks/useTableBill";
@@ -180,12 +182,15 @@ const ProductCard = memo(function ProductCard({
   product,
   onAdd,
   index,
-  variations,
+  variations, allProducts, allVariants, halfRule,
 }: {
   product: Tables<"products"> & { category?: Tables<"categories"> | null };
-  onAdd: (product: Tables<"products">, variationName?: string, variationPrice?: number, variationId?: string) => void;
+  onAdd: (product: Tables<"products">, variationName?: string, variationPrice?: number, variationId?: string, halfVariationIds?: [string,string]) => void;
   index: number;
   variations?: ProductVariation[];
+  allProducts:Tables<"products">[];
+  allVariants:Record<string,MenuVariation[]>;
+  halfRule:string;
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [showVariations, setShowVariations] = useState(false);
@@ -203,7 +208,7 @@ const ProductCard = memo(function ProductCard({
 
   const handleAddClick = (e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (hasVariations) {
+    if (hasVariations || isSplit(product) || product.is_variable_price) {
       setShowVariations(true);
     } else {
       onAdd(product);
@@ -327,49 +332,7 @@ const ProductCard = memo(function ProductCard({
         </DialogContent>
       </Dialog>
 
-      {/* Variation Selection Dialog */}
-      {hasVariations && (
-        <Dialog open={showVariations} onOpenChange={setShowVariations}>
-          <DialogContent className="max-w-sm mx-4 rounded-3xl glass border-border/50">
-            <DialogHeader>
-              <DialogTitle className="text-lg">{product.name}</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-muted-foreground">Escolha uma opção:</p>
-            <div className="space-y-2">
-              {variations.filter((v) => v.available).map((variation) => (
-                <Button
-                  key={variation.id}
-                  variant="outline"
-                  className="w-full justify-between h-12 rounded-xl"
-                  onClick={() => {
-                    onAdd(product, variation.name, variation.price, variation.id);
-                    setShowVariations(false);
-                  }}
-                >
-                  <span className="font-medium">{variation.name}</span>
-                  <span className="font-bold text-primary">
-                    {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(variation.price)}
-                  </span>
-                </Button>
-              ))}
-              {/* Base price option */}
-              <Button
-                variant="outline"
-                className="w-full justify-between h-12 rounded-xl"
-                onClick={() => {
-                  onAdd(product);
-                  setShowVariations(false);
-                }}
-              >
-                <span className="font-medium">Padrão</span>
-                <span className="font-bold text-primary">
-                  {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(product.price)}
-                </span>
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
+      {showVariations&&<ItemChoiceDialog product={product} products={allProducts} variants={allVariants} rule={halfRule} onClose={()=>setShowVariations(false)} onChoose={choice=>{onAdd(product,choice.label,choice.price,choice.variationId,choice.halfVariationIds);setShowVariations(false)}}/>}
     </>
   );
 });
@@ -430,7 +393,7 @@ const CartItemRow = memo(function CartItemRow({
             variant="ghost"
             size="icon"
             className="h-7 w-7 -mt-1 -mr-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-full flex-shrink-0"
-            onClick={() => onRemove(item.product.id)}
+            onClick={() => onRemove(item.key)}
           >
             <Trash2 className="h-4 w-4" />
           </Button>
@@ -447,7 +410,7 @@ const CartItemRow = memo(function CartItemRow({
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full hover:bg-background/80"
-              onClick={() => onUpdateQuantity(item.product.id, item.quantity - 1)}
+              onClick={() => onUpdateQuantity(item.key, item.quantity - 1)}
             >
               <Minus className="h-3.5 w-3.5" />
             </Button>
@@ -456,7 +419,7 @@ const CartItemRow = memo(function CartItemRow({
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full hover:bg-background/80"
-              onClick={() => onUpdateQuantity(item.product.id, item.quantity + 1)}
+              onClick={() => onUpdateQuantity(item.key, item.quantity + 1)}
             >
               <Plus className="h-3.5 w-3.5" />
             </Button>
@@ -590,8 +553,8 @@ export default function CustomerOrder() {
   );
 
   // Callbacks
-  const handleAddToCart = useCallback((product: Tables<"products">, variationName?: string, variationPrice?: number, variationId?: string) => {
-    addToCart(product, 1, undefined, variationName, variationPrice, variationId);
+  const handleAddToCart = useCallback((product: Tables<"products">, variationName?: string, variationPrice?: number, variationId?: string, halfVariationIds?:[string,string]) => {
+    addToCart(product, 1, undefined, variationName, variationPrice, variationId,halfVariationIds);
   }, [addToCart]);
 
   // Loading state
@@ -711,7 +674,10 @@ export default function CustomerOrder() {
                   product={product}
                   onAdd={handleAddToCart}
                   index={index}
-                  variations={productVariations[product.id]}
+                  variations={productVariations[product.id] as unknown as ProductVariation[]}
+                  allProducts={products}
+                  allVariants={productVariations as unknown as Record<string,MenuVariation[]>}
+                  halfRule={unitSettings?.pizza_half_price_rule||"predefined"}
                 />
               ))}
             </div>
@@ -783,7 +749,7 @@ export default function CustomerOrder() {
                   <div className="py-2">
                     {cart.map((item) => (
                       <CartItemRow
-                        key={item.product.id}
+                        key={item.key}
                         item={item}
                         onUpdateQuantity={updateCartItemQuantity}
                         onRemove={removeFromCart}

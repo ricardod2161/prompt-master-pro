@@ -18,7 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useOrders, useUpdateOrderStatus, useUpdatePaymentMethod, useDeleteOrder, type Order, type OrderStatus, type OrderChannel, type PaymentMethod } from "@/hooks/useOrders";
+import { useOrders, useUpdateOrderStatus, useConfirmOrderPayment, useRefundAndCancelOrder, useDeleteOrder, type Order, type OrderStatus, type OrderChannel, type PaymentMethod } from "@/hooks/useOrders";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useOrderNotification } from "@/hooks/useOrderNotification";
 import { StatusBadge, ChannelBadge } from "@/components/shared/StatusBadge";
@@ -71,7 +71,7 @@ function OrderMetrics({ orders }: { orders: Order[] }) {
     delivered: orders.filter(o => o.status === "delivered").length,
     revenue:   orders
       .filter(o => o.status !== "cancelled")
-      .reduce((s, o) => s + (o.order_payments?.reduce((ps, pay) => ps + Number(pay.amount), 0) ?? 0), 0),
+      .reduce((s, o) => s + (o.order_payments?.filter(pay=>pay.confirmed_at!==null).reduce((ps, pay) => ps + Number(pay.amount), 0) ?? 0), 0),
   }), [orders]);
 
   return (
@@ -269,8 +269,9 @@ function OrderDetailsModal({
   isDeleting: boolean;
 }) {
   const [editingPayment, setEditingPayment] = useState(false);
+  const [verifiedReceipt,setVerifiedReceipt]=useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod>("pix");
-  const updatePayment = useUpdatePaymentMethod();
+  const updatePayment = useConfirmOrderPayment();
 
   const paymentMethods: { value: PaymentMethod; label: string }[] = [
     { value: "cash", label: "Dinheiro" }, { value: "credit", label: "Crédito" },
@@ -279,19 +280,24 @@ function OrderDetailsModal({
   ];
 
   useEffect(() => {
-    if (order?.order_payments?.[0]) setSelectedPaymentMethod(order.order_payments[0].method);
-    setEditingPayment(false);
+    const method=order?.payment_method || order?.order_payments?.[0]?.method;
+    setSelectedPaymentMethod((method || "cash") as PaymentMethod);
+    setEditingPayment(false); setVerifiedReceipt(false);
   }, [order?.id]);
 
   const handleSavePayment = () => {
     if (!order) return;
-    updatePayment.mutate({ orderId: order.id, newMethod: selectedPaymentMethod }, { onSuccess: () => setEditingPayment(false) });
+    if(!verifiedReceipt) return;
+    updatePayment.mutate({ orderId: order.id, method: selectedPaymentMethod }, { onSuccess: () => {setEditingPayment(false);setVerifiedReceipt(false)} });
   };
 
   if (!order) return null;
 
   // BUG FIX: use order.change_for directly instead of regex on notes
   const changeFor = order.change_for;
+  const confirmed=order.order_payments?.filter(p=>p.confirmed_at!==null&&p.refunded_at===null)||[];
+  const paid=confirmed.reduce((sum,p)=>sum+Number(p.amount),0);
+  const due=Math.max(0,Math.round((order.total_price-paid)*100)/100);
 
   return (
     <Dialog open={!!order} onOpenChange={onClose}>
@@ -365,7 +371,7 @@ function OrderDetailsModal({
                       <div key={item.id} className="flex justify-between items-center text-sm py-1.5 border-b border-border/50 last:border-0">
                         <span className="flex items-center gap-2 flex-1 min-w-0">
                           <Badge variant="secondary" className="h-5 w-5 p-0 justify-center text-xs flex-shrink-0">{item.quantity}</Badge>
-                          <span className="truncate">{item.product_name}</span>
+                          <span className="min-w-0 break-words">{item.product_name}{item.variation_name&&!item.product_name.includes(item.variation_name)&&<span className="block text-xs font-semibold">{item.variation_name}</span>}</span>
                           {item.notes && <span className="text-xs text-muted-foreground truncate ml-1">({item.notes})</span>}
                         </span>
                         <span className="font-medium flex-shrink-0 ml-2">R$ {item.total_price.toFixed(2)}</span>
@@ -373,6 +379,7 @@ function OrderDetailsModal({
                     ))}
                   </div>
                   <Separator className="my-3" />
+                  {order.delivery_fee>0&&<div className="flex justify-between text-sm mb-2"><span>Taxa de entrega</span><span>R$ {order.delivery_fee.toFixed(2)}</span></div>}
                   <div className="flex justify-between font-bold text-base sm:text-lg">
                     <span>Total</span>
                     <span className="text-primary">R$ {order.total_price.toFixed(2)}</span>
@@ -381,68 +388,28 @@ function OrderDetailsModal({
               </Card>
             </section>
             
-            {/* Payment */}
-            {order.order_payments && order.order_payments.length > 0 && (
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    <CreditCard className="h-4 w-4 text-primary" /><span>Pagamento</span>
-                  </div>
-                  {order.status === "pending" && !editingPayment && (
-                    <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => { setSelectedPaymentMethod(order.order_payments?.[0]?.method || "pix"); setEditingPayment(true); }}>
-                      <Edit className="h-3.5 w-3.5 mr-1" />Editar
-                    </Button>
-                  )}
-                </div>
-                
-                {editingPayment ? (
-                  <Card className="bg-muted/50 border-muted">
-                    <CardContent className="p-3 sm:p-4">
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <Select value={selectedPaymentMethod} onValueChange={(v) => setSelectedPaymentMethod(v as PaymentMethod)}>
-                          <SelectTrigger className="flex-1"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {paymentMethods.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                        <div className="flex gap-2">
-                          <Button size="sm" onClick={handleSavePayment} disabled={updatePayment.isPending} className="flex-1 sm:flex-none">Salvar</Button>
-                          <Button variant="ghost" size="sm" onClick={() => setEditingPayment(false)} className="flex-1 sm:flex-none">Cancelar</Button>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <Card className="bg-muted/50 border-muted">
-                    <CardContent className="p-3 sm:p-4 space-y-2">
-                      {order.order_payments.map((payment) => (
-                        <div key={payment.id} className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">{paymentLabels[payment.method] || payment.method}</span>
-                          <span className="font-medium">R$ {payment.amount.toFixed(2)}</span>
-                        </div>
-                      ))}
-                      {/* BUG FIX: use change_for column directly */}
-                      {changeFor != null && changeFor > 0 && (
-                        <>
-                          <Separator />
-                          <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Troco para</span>
-                            <span className="font-medium text-orange-500">R$ {changeFor.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">Troco</span>
-                            <span className="font-medium text-green-600">
-                              R$ {Math.max(0, changeFor - order.total_price).toFixed(2)}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
-              </section>
-            )}
-            
+            {/* Payment intent and settled receipts are distinct */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between"><div className="flex items-center gap-2 text-sm font-medium"><CreditCard className="h-4 w-4 text-primary"/>Pagamento</div>
+                <Badge variant={due>0?"outline":"secondary"}>{order.status==="cancelled"?"Cancelado":order.channel==="table"?"Conta da mesa":due>0?"A receber":"Recebido"}</Badge>
+              </div>
+              <Card><CardContent className="p-3 sm:p-4 space-y-2">
+                {order.payment_method&&<div className="flex justify-between text-sm"><span>Forma escolhida</span><span>{paymentLabels[order.payment_method]||order.payment_method}</span></div>}
+                {confirmed.map(payment=><div key={payment.id} className="flex justify-between text-sm"><span>{paymentLabels[payment.method]||payment.method} · recebido</span><span>R$ {Number(payment.amount).toFixed(2)}</span></div>)}
+                {order.order_payments?.some(p=>p.confirmed_at===null)&&<p className="text-xs text-orange-600">Registro anterior aguardando conferência. Não incluído no faturamento.</p>}
+                {order.channel==="table"?<p className="text-sm text-muted-foreground">Confira o recebimento no fechamento da mesa.</p>:<>
+                  <div className="flex justify-between text-sm font-semibold"><span>Saldo a receber</span><span>R$ {due.toFixed(2)}</span></div>
+                  {due>0&&order.status!=="cancelled"&&!editingPayment&&<Button className="w-full" size="sm" onClick={()=>setEditingPayment(true)}>Registrar recebimento</Button>}
+                  {editingPayment&&due>0&&<div className="space-y-2">
+                    <Select value={selectedPaymentMethod} onValueChange={v=>setSelectedPaymentMethod(v as PaymentMethod)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{paymentMethods.map(m=><SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent></Select>
+                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={verifiedReceipt} onChange={e=>setVerifiedReceipt(e.target.checked)}/><span>Conferi o recebimento de R$ {due.toFixed(2)}.</span></label>
+                    <div className="flex gap-2"><Button size="sm" onClick={handleSavePayment} disabled={!verifiedReceipt||updatePayment.isPending}>Confirmar recebimento</Button><Button variant="ghost" size="sm" onClick={()=>{setEditingPayment(false);setVerifiedReceipt(false)}}>Cancelar</Button></div>
+                  </div>}
+                </>}
+                {changeFor!=null&&changeFor>0&&<><Separator/><div className="flex justify-between text-sm"><span>Troco para</span><span>R$ {changeFor.toFixed(2)}</span></div><div className="flex justify-between text-sm"><span>Troco</span><span>R$ {Math.max(0,changeFor-order.total_price).toFixed(2)}</span></div></>}
+              </CardContent></Card>
+            </section>
+
             {/* Notes */}
             {order.notes && !order.notes.includes("Ref:") && (
               <section className="p-3 bg-muted/50 rounded-lg border">
@@ -614,6 +581,7 @@ export default function Orders() {
   const { data: orders, isLoading } = useOrders({ date: baseDate, limit: 500 });
 
   const updateOrderStatus = useUpdateOrderStatus();
+  const refundAndCancel=useRefundAndCancelOrder();
   const deleteOrder = useDeleteOrder();
   const sendNotification = useOrderNotification();
   const { printKitchenTicket, printOnPreparing } = usePrintOrder();
@@ -681,18 +649,21 @@ export default function Orders() {
   const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     const order = orders?.find(o => o.id === orderId);
     const previousStatus = order?.status || null;
-    
+    if(status==="cancelled"&&order?.order_payments?.some(p=>p.confirmed_at!==null&&p.refunded_at===null)){
+      const reason=window.prompt("O pedido tem pagamento confirmado. Somente prossiga depois de devolver todo o dinheiro ao cliente. Informe o motivo do estorno:");
+      if(!reason||reason.trim().length<5)return;
+      if(!window.confirm("Você confirma que o dinheiro já foi devolvido ao cliente? Esta ação registra o estorno e cancela o pedido; não faz transferência bancária."))return;
+      refundAndCancel.mutate({orderId,reason},{onSuccess:()=>sendNotification.mutate({orderId,status:"cancelled"})});
+      return;
+    }
     updateOrderStatus.mutate({ orderId, status }, {
       onSuccess: () => {
+        if (order && status === "preparing") void printOnPreparing(order,status,previousStatus);
         if (status === "ready" && previousStatus !== "ready") sendNotification.mutate({ orderId, status: "ready" });
         if (status === "cancelled" && previousStatus !== "cancelled") sendNotification.mutate({ orderId, status: "cancelled" });
       },
     });
     
-    // BUG FIX: use printOnPreparing which respects auto_print_enabled setting
-    if (order && status === "preparing") {
-      await printOnPreparing(order, status, previousStatus);
-    }
   };
 
   const statusChipOptions: { value: OrderStatus | "all"; label: string; count: number; chipClass: string }[] = [

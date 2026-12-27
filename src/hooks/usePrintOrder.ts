@@ -125,6 +125,7 @@ function printViaBrowser(ticketText: string, orderNumber: number): void {
     return;
   }
   
+  const safeTicket=ticketText.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   printWindow.document.write(`
     <!DOCTYPE html>
     <html>
@@ -159,7 +160,7 @@ function printViaBrowser(ticketText: string, orderNumber: number): void {
         </style>
       </head>
       <body>
-        <pre>${ticketText}</pre>
+        <pre>${safeTicket}</pre>
         <script>
           window.onload = function() {
             window.print();
@@ -181,7 +182,7 @@ export function usePrintOrder() {
       customerName: order.customer_name,
       channel: order.channel,
       items: order.order_items?.map((item) => ({
-        name: item.product_name,
+        name: item.variation_name && !item.product_name.includes(item.variation_name) ? item.product_name+" - "+item.variation_name : item.product_name,
         quantity: item.quantity,
         notes: item.notes,
       })) || [],

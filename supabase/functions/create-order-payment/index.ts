@@ -14,9 +14,9 @@ serve(async (req) => {
   }
 
   try {
-    const { orderId, unitId } = await req.json();
+    const { orderId, unitId, trackingToken } = await req.json();
 
-    if (!orderId || !unitId) {
+    if (!orderId || !unitId || typeof trackingToken !== "string" || trackingToken.length<16) {
       return new Response(
         JSON.stringify({ error: "orderId e unitId são obrigatórios" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -40,11 +40,12 @@ serve(async (req) => {
     const { data: order, error: orderError } = await supabase
       .from("orders")
       .select(`
-        id, order_number, total_price, customer_name, customer_phone, unit_id,
+        id, order_number, total_price, delivery_fee, status, tracking_token, created_at, unit_id,
         order_items (product_name, quantity, unit_price, total_price)
       `)
       .eq("id", orderId)
       .eq("unit_id", unitId)
+      .eq("tracking_token",trackingToken)
       .single();
 
     if (orderError || !order) {
@@ -56,13 +57,15 @@ serve(async (req) => {
     }
 
     // Additional validation: only allow payment for recent, non-cancelled orders
-    if (order.total_price <= 0) {
+    if (order.total_price <= 0 || order.status==="cancelled" || Date.now()-Date.parse(order.created_at)>86400000) {
       return new Response(
         JSON.stringify({ error: "Pedido com valor inválido" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    const {data:receipts,error:receiptError}=await supabase.from("order_payments").select("amount").eq("order_id",order.id).not("confirmed_at","is",null);
+    if(receiptError || (receipts||[]).some(receipt=>Number(receipt.amount)>0)) return new Response(JSON.stringify({error:"Pedido já tem recebimento registrado; consulte o restaurante."}),{status:409,headers:{...corsHeaders,"Content-Type":"application/json"}});
     // Get unit name for product description
     const { data: unit } = await supabase
       .from("units")
@@ -87,6 +90,8 @@ serve(async (req) => {
       quantity: item.quantity,
     }));
 
+    if(Number(order.delivery_fee)>0)lineItems.push({price_data:{currency:"brl",product_data:{name:"Taxa de entrega",description:"Entrega do pedido #"+order.order_number},unit_amount:Math.round(Number(order.delivery_fee)*100)},quantity:1});
+    if(lineItems.reduce((sum,item)=>sum+item.price_data.unit_amount*item.quantity,0)!==Math.round(Number(order.total_price)*100))return new Response(JSON.stringify({error:"Total divergente; consulte o restaurante."}),{status:409,headers:{...corsHeaders,"Content-Type":"application/json"}});
     if (lineItems.length === 0) {
       return new Response(
         JSON.stringify({ error: "Pedido sem itens" }),
@@ -94,7 +99,7 @@ serve(async (req) => {
       );
     }
 
-    const origin = req.headers.get("origin") || "https://restaurantos-neon-tau.vercel.app";
+    const origin = Deno.env.get("APP_URL") || "https://restaurantos-neon-tau.vercel.app";
 
     const session = await stripe.checkout.sessions.create({
       line_items: lineItems,
@@ -106,7 +111,7 @@ serve(async (req) => {
         order_number: String(order.order_number),
         unit_id: unitId,
       },
-    });
+    },{idempotencyKey:"restaurantos-order-"+order.id+"-"+Math.round(Number(order.total_price)*100)});
 
     console.log(`[CREATE-ORDER-PAYMENT] Session created for order #${order.order_number}: ${session.id}`);
 

@@ -33,6 +33,7 @@ export interface UnitSettings {
   default_preparation_time: number;
   service_fee_percentage: number;
   delivery_fee: number;
+  pizza_half_price_rule?: "predefined" | "average" | "highest";
   min_delivery_order: number;
   opening_hours: OpeningHours;
   timezone: string;

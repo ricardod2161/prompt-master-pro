@@ -93,8 +93,9 @@ function KDSOrderCard({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-primary">{item.quantity}x</span>
-                  <span className="truncate font-medium">{item.product_name}</span>
+                  <span className="font-medium break-words">{item.product_name}</span>
                 </div>
+                {item.variation_name && !item.product_name.includes(item.variation_name) && <p className="text-sm font-semibold mt-1 whitespace-normal">{item.variation_name}</p>}
                 {item.notes && (
                   <p className="text-xs text-muted-foreground mt-1">📝 {item.notes}</p>
                 )}

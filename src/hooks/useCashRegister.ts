@@ -22,8 +22,6 @@ export function useCashRegister() {
     queryFn: async () => {
       if (!selectedUnit?.id) return null;
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
 
       const { data, error } = await supabase
         .from("cash_registers")
@@ -32,7 +30,7 @@ export function useCashRegister() {
           movements:cash_movements(*)
         `)
         .eq("unit_id", selectedUnit.id)
-        .gte("opened_at", today.toISOString())
+        .is("closed_at", null)
         .order("opened_at", { ascending: false })
         .limit(1)
         .maybeSingle();

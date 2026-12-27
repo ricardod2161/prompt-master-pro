@@ -5,6 +5,7 @@ import type { Tables } from "@/integrations/supabase/types";
 
 export type Product = Tables<"products"> & {
   category?: Tables<"categories"> | null;
+  product_variations?: Tables<"product_variations">[];
 };
 
 export function useProducts() {
@@ -19,7 +20,8 @@ export function useProducts() {
         .from("products")
         .select(`
           *,
-          category:categories(*)
+          category:categories(*),
+          product_variations(*)
         `)
         .eq("unit_id", selectedUnit.id)
         .eq("available", true)

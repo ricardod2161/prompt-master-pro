@@ -10,6 +10,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 interface IncomingItem {
   product_id?: unknown;
   variation_id?: unknown;
+  half_variation_ids?: unknown;
   quantity?: unknown;
   notes?: unknown;
 }
@@ -49,8 +50,13 @@ serve(async (req) => {
         if (!UUID_RE.test(variationId)) return json({ error: "Variação inválida" }, 400);
       }
 
+      let halfVariationIds:string[] | null=null;
+      if(raw?.half_variation_ids!=null){
+        if(!Array.isArray(raw.half_variation_ids)||raw.half_variation_ids.length!==2||raw.half_variation_ids.some(x=>typeof x!=="string"||!UUID_RE.test(x))) return json({error:"Selecione dois sabores válidos"},400);
+        halfVariationIds=raw.half_variation_ids;
+      }
       const notes = raw?.notes ? String(raw.notes).substring(0, 200) : null;
-      items.push({ product_id: productId, variation_id: variationId, quantity, notes });
+      items.push({ product_id: productId, variation_id: variationId, half_variation_ids:halfVariationIds, quantity, notes });
     }
 
     const paymentMethod = ["cash", "pix", "credit", "debit"].includes(String(body?.payment_method))
@@ -86,6 +92,10 @@ serve(async (req) => {
         VARIABLE_PRICE_NOT_ALLOWED: ["Produto de preço variável só pode ser pedido com o atendente", 400],
         INVALID_QUANTITY: ["Quantidade inválida", 400],
         INVALID_PHONE: ["Telefone inválido", 400],
+        VARIATION_REQUIRED: ["Escolha o tamanho do produto",400],
+        SELECT_HALF_FLAVORS: ["Escolha dois sabores e o tamanho",400],
+        INVALID_HALF: ["Combinação indisponível",400],
+        INVALID_CHANGE: ["Valor insuficiente para troco",400],
         INVALID_ITEMS: ["Itens inválidos", 400],
         INVALID_TOTAL: ["Total inválido", 400],
       };

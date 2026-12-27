@@ -480,6 +480,7 @@ export type Database = {
       }
       cash_movements: {
         Row: {
+          order_payment_id: string | null
           amount: number
           cash_register_id: string
           created_at: string
@@ -490,6 +491,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          order_payment_id?: string | null
           amount: number
           cash_register_id: string
           created_at?: string
@@ -499,6 +501,7 @@ export type Database = {
           type: Database["public"]["Enums"]["cash_movement_type"]
         }
         Update: {
+          order_payment_id?: string | null
           amount?: number
           cash_register_id?: string
           created_at?: string
@@ -1090,6 +1093,7 @@ export type Database = {
       }
       order_items: {
         Row: {
+          half_product_ids: string[] | null
           created_at: string
           id: string
           kitchen_status: Database["public"]["Enums"]["kitchen_status"] | null
@@ -1105,6 +1109,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          half_product_ids?: string[] | null
           created_at?: string
           id?: string
           kitchen_status?: Database["public"]["Enums"]["kitchen_status"] | null
@@ -1119,6 +1124,7 @@ export type Database = {
           variation_name?: string | null
         }
         Update: {
+          half_product_ids?: string[] | null
           created_at?: string
           id?: string
           kitchen_status?: Database["public"]["Enums"]["kitchen_status"] | null
@@ -1151,6 +1157,8 @@ export type Database = {
       }
       order_payments: {
         Row: {
+          refunded_at:string|null
+          confirmed_at: string | null
           amount: number
           created_at: string
           id: string
@@ -1160,6 +1168,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          refunded_at?:string|null
+          confirmed_at?: string | null
           amount: number
           created_at?: string
           id?: string
@@ -1168,6 +1178,8 @@ export type Database = {
           stripe_session_id?: string | null
         }
         Update: {
+          refunded_at?:string|null
+          confirmed_at?: string | null
           amount?: number
           created_at?: string
           id?: string
@@ -1187,6 +1199,7 @@ export type Database = {
       }
       orders: {
         Row: {
+          delivery_fee: number
           change_for: number | null
           channel: Database["public"]["Enums"]["order_channel"]
           created_at: string
@@ -1206,6 +1219,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          delivery_fee?: number
           change_for?: number | null
           channel: Database["public"]["Enums"]["order_channel"]
           created_at?: string
@@ -1224,6 +1238,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          delivery_fee?: number
           change_for?: number | null
           channel?: Database["public"]["Enums"]["order_channel"]
           created_at?: string
@@ -1776,6 +1791,7 @@ export type Database = {
       }
       unit_settings: {
         Row: {
+          pizza_half_price_rule: string
           accent_color: string | null
           auto_notify_enabled: boolean | null
           auto_print_enabled: boolean | null
@@ -1807,6 +1823,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          pizza_half_price_rule?: string
           accent_color?: string | null
           auto_notify_enabled?: boolean | null
           auto_print_enabled?: boolean | null
@@ -1837,6 +1854,7 @@ export type Database = {
           whatsapp_ordering_enabled?: boolean | null
         }
         Update: {
+          pizza_half_price_rule?: string
           accent_color?: string | null
           auto_notify_enabled?: boolean | null
           auto_print_enabled?: boolean | null

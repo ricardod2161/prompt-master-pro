@@ -25,6 +25,10 @@ interface CreateOrderData {
   customer_phone?: string;
   notes?: string;
   table_id?: string;
+  delivery_address?: string;
+  payment_method?: PaymentMethod;
+  change_for?: number;
+  expected_total?: number;
   items: {
     product_id: string;
     product_name: string;
@@ -33,6 +37,7 @@ interface CreateOrderData {
     // nos demais, o preço vem da tabela products — nunca do navegador.
     unit_price: number;
     variation_id?: string;
+    half_variation_ids?: [string,string];
     notes?: string;
   }[];
   payments: {
@@ -126,6 +131,16 @@ export function useOrders(filters?: {
 const STAFF_ORDER_ERRORS: Record<string, string> = {
   NOT_AUTHENTICATED: "Sua sessão expirou. Faça login novamente para lançar o pedido.",
   FORBIDDEN: "Você não tem acesso a esta unidade para lançar pedidos.",
+  PRICE_CHANGED: "Preço atualizado. Confira o carrinho antes de confirmar.",
+  VARIATION_REQUIRED: "Selecione o tamanho ou opção do produto.",
+  SELECT_HALF_FLAVORS: "Escolha as duas metades e o tamanho da pizza.",
+  INVALID_HALF: "Combinação de sabores indisponível.",
+  DELIVERY_DISABLED: "Delivery não habilitado para esta unidade.",
+  DELIVERY_MINIMUM: "O pedido não atingiu o valor mínimo para entrega.",
+  DELIVERY_ADDRESS_REQUIRED: "Informe o endereço da entrega.",
+  CASH_REGISTER_CLOSED: "Abra um caixa para registrar pagamento em dinheiro.",
+  FORBIDDEN_PAYMENT: "Somente caixa, gerente ou administrador pode confirmar recebimento.",
+  INVALID_CHANGE: "O valor para troco é menor que o total.",
   INVALID_ITEMS: "O pedido está sem itens válidos. Confira o carrinho e tente de novo.",
   INVALID_QUANTITY: "Quantidade inválida em algum item. Confira o carrinho e tente de novo.",
   PRODUCT_UNAVAILABLE: "Um produto do carrinho não está mais disponível. Atualize a tela e monte o pedido de novo.",
@@ -152,7 +167,7 @@ export function useCreateOrder() {
       // pagamento; nome e preço de cada item vêm da tabela products.
       // Se o pagamento não fechar com o total do servidor, nada é criado.
       const { data: result, error } = await supabase.rpc(
-        "create_staff_order" as never,
+        "create_staff_order_v2" as never,
         {
           _unit_id: selectedUnit.id,
           _channel: data.channel,
@@ -160,6 +175,7 @@ export function useCreateOrder() {
             product_id: item.product_id,
             quantity: item.quantity,
             variation_id: item.variation_id ?? null,
+            half_variation_ids: item.half_variation_ids ?? null,
             // Ignorado pelo servidor, exceto em produto de preço variável.
             unit_price: item.unit_price,
             notes: item.notes ?? null,
@@ -168,6 +184,10 @@ export function useCreateOrder() {
           _customer_name: data.customer_name ?? null,
           _customer_phone: data.customer_phone ?? null,
           _notes: data.notes ?? null,
+          _delivery_address: data.delivery_address ?? null,
+          _payment_method: data.payment_method ?? null,
+          _change_for: data.change_for ?? null,
+          _expected_total: data.expected_total ?? null,
           _payments: data.payments.map((payment) => ({
             method: payment.method,
             amount: payment.amount,
@@ -199,6 +219,7 @@ export function useCreateOrder() {
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ["orders"] });
+      for (const key of ["dashboard","cash-register","confirmed-payments","reports"]) queryClient.invalidateQueries({queryKey:[key]});
       toast({ title: "Pedido criado com sucesso!" });
     },
     onError: (error) => {
@@ -227,11 +248,12 @@ export function useUpdateOrderStatus() {
         .update({ status })
         .eq("id", orderId);
 
-      if (error) throw error;
+      if (error) throw new Error(error.message.includes("REFUND_REVIEW_REQUIRED") ? "Pedido recebido: registre a devolução do pagamento com o responsável antes de cancelar." : error.message.includes("CANCELLED_ORDER_TERMINAL") ? "Pedido cancelado não pode ser reaberto. Crie um novo pedido." : error.message);
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ["orders"] });
     },
+    onError:error=>toast({title:"Status não alterado",description:error.message,variant:"destructive"}),
   });
 }
 
@@ -259,36 +281,31 @@ export function useUpdateKitchenStatus() {
   });
 }
 
-export function useUpdatePaymentMethod() {
-  const queryClient = useQueryClient();
-
+export function useConfirmOrderPayment() {
+  const queryClient=useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      orderId,
-      newMethod,
-    }: {
-      orderId: string;
-      newMethod: PaymentMethod;
-    }) => {
-      const { error } = await supabase
-        .from("order_payments")
-        .update({ method: newMethod })
-        .eq("order_id", orderId);
-
-      if (error) throw error;
+    mutationFn: async ({orderId,method}:{orderId:string;method:PaymentMethod})=>{
+      const {error}=await supabase.rpc("confirm_order_receipt" as never,{_order_id:orderId,_method:method} as never);
+      if(error) throw new Error(error.message.includes("CASH_REGISTER_CLOSED")?"Abra o caixa para receber dinheiro.":error.message.includes("FORBIDDEN")?"Somente caixa, gerente ou administrador pode confirmar recebimento.":"Não foi possível confirmar o recebimento.");
     },
-    onSuccess: () => {
-      queryClient.refetchQueries({ queryKey: ["orders"] });
-      toast({ title: "Forma de pagamento atualizada!" });
+    onSuccess:()=>{
+      for(const key of ["orders","dashboard","cash-register","confirmed-payments","reports"]) queryClient.invalidateQueries({queryKey:[key]});
+      toast({title:"Recebimento confirmado"});
     },
-    onError: (error) => {
-      toast({
-        title: "Erro ao atualizar pagamento",
-        description: error.message,
-        variant: "destructive",
-      });
-    },
+    onError:error=>toast({title:"Recebimento não confirmado",description:error.message,variant:"destructive"})
   });
+}
+
+export function useRefundAndCancelOrder(){
+ const queryClient=useQueryClient();
+ return useMutation({
+  mutationFn:async({orderId,reason}:{orderId:string;reason:string})=>{
+   const {error}=await supabase.rpc("refund_and_cancel_order" as never,{_order_id:orderId,_reason:reason} as never);
+   if(error)throw new Error(error.message.includes("CASH_REGISTER_CLOSED")?"Abra o caixa para registrar o estorno em dinheiro.":"Estorno não registrado. Confira a permissão e o caixa.");
+  },
+  onSuccess:()=>{for(const key of ["orders","dashboard","cash-register","confirmed-payments","reports","inventory"]) queryClient.invalidateQueries({queryKey:[key]});toast({title:"Estorno registrado e pedido cancelado"});},
+  onError:error=>toast({title:"Estorno não registrado",description:error.message,variant:"destructive"})
+ });
 }
 
 export function useDeleteOrder() {

@@ -24,9 +24,13 @@ serve(async (req) => {
     logStep("Function started");
 
     const { priceId } = await req.json();
-    if (!priceId) {
-      throw new Error("Price ID is required");
-    }
+    const plans:Record<string,{tier:string;amount:number}>={
+      "price_1SwvpCKBKtRrb6BSnwobSyQd":{tier:"starter",amount:9900},
+      "price_1SwvqQKBKtRrb6BSLNrUrF2y":{tier:"pro",amount:19900},
+      "price_1SwvqoKBKtRrb6BSPU4IcDyP":{tier:"enterprise",amount:39900},
+    };
+    if(typeof priceId!=="string" || !Object.hasOwn(plans,priceId))throw new Error("Plano inválido.");
+    const plan=plans[priceId];
     logStep("Price ID received", { priceId });
 
     const authHeader = req.headers.get("Authorization");
@@ -47,7 +51,7 @@ serve(async (req) => {
     if (!userEmail) {
       throw new Error("User email not available in token");
     }
-    logStep("User authenticated", { userId: claimsData.claims.sub, email: userEmail });
+    logStep("User authenticated");
 
     const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
     if (!stripeKey) {
@@ -56,6 +60,8 @@ serve(async (req) => {
 
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
 
+    const price=await stripe.prices.retrieve(priceId);
+    if(!price.active||price.currency!=="brl"||price.unit_amount!==plan.amount||price.recurring?.interval!=="month"||price.recurring.interval_count!==1)throw new Error("Preço comercial não validado. Entre em contato com o suporte.");
     // Check if customer already exists
     const customers = await stripe.customers.list({ email: userEmail, limit: 1 });
     let customerId: string | undefined;
@@ -87,7 +93,7 @@ serve(async (req) => {
       }
     }
 
-    const origin = req.headers.get("origin") || "http://localhost:5173";
+    const origin=Deno.env.get("APP_URL")||"https://restaurantos-neon-tau.vercel.app";
 
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
@@ -101,9 +107,12 @@ serve(async (req) => {
       mode: "subscription",
       subscription_data: {
         trial_period_days: 14,
+        metadata:{user_id:claimsData.claims.sub,tier:plan.tier},
       },
       success_url: `${origin}/subscription-success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/pricing`,
+      client_reference_id:claimsData.claims.sub,
+      metadata:{user_id:claimsData.claims.sub,tier:plan.tier},
       allow_promotion_codes: true,
       billing_address_collection: "required",
     });

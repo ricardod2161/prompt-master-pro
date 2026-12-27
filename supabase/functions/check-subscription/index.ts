@@ -25,10 +25,6 @@ serve(async (req) => {
     logStep("Function started");
 
     const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-    if (!stripeKey) {
-      throw new Error("STRIPE_SECRET_KEY is not set");
-    }
-    logStep("Stripe key verified");
 
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
@@ -49,7 +45,7 @@ serve(async (req) => {
     
     const userId = userData.user.id;
     const userEmail = userData.user.email;
-    logStep("User authenticated", { userId, email: userEmail });
+    logStep("User authenticated");
 
     // ✅ CHECK OVERRIDE FIRST — manual override always wins over Stripe
     const serviceClient = createClient(supabaseUrl, supabaseServiceKey);
@@ -103,6 +99,8 @@ serve(async (req) => {
       }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 });
     };
 
+    // A missing billing integration cannot invalidate an approved manual pilot or a legitimate trial.
+    if(!stripeKey){const trial=autoTrialResponse(); if(trial)return trial; throw new Error("Cobrança não configurada.");}
     logStep("No override found, checking Stripe");
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
     const customers = await stripe.customers.list({ email: userEmail, limit: 1 });
@@ -146,8 +144,8 @@ serve(async (req) => {
       const subscription = validSubscription;
       status = subscription.status;
       isTrialing = subscription.status === 'trialing';
-      subscriptionEnd = subscription.current_period_end
-        ? new Date(subscription.current_period_end * 1000).toISOString()
+      subscriptionEnd = subscription.items.data[0]?.current_period_end
+        ? new Date(subscription.items.data[0].current_period_end * 1000).toISOString()
         : null;
       trialEnd = subscription.trial_end
         ? new Date(subscription.trial_end * 1000).toISOString()
@@ -178,7 +176,7 @@ serve(async (req) => {
     }
 
     return new Response(JSON.stringify({
-      subscribed: !!validSubscription,
+      subscribed: !!validSubscription && !!tier,
       tier,
       productId,
       subscriptionEnd,

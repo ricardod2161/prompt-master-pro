@@ -101,7 +101,7 @@ export function ConfirmedPaymentsReport() {
   const exportCSV = () => {
     const header = ["Pedido","Data","Hora","Cliente","Telefone","Valor Total","Valor Pago","Forma","Status Pagamento","Status Pedido","ID Transação"];
     const rows = filtered.map((p) => [
-      p.order_number,
+      p.source==="table"?"Mesa "+p.order_number:p.order_number,
       format(new Date(p.paid_at), "dd/MM/yyyy"),
       format(new Date(p.paid_at), "HH:mm"),
       p.customer_name ?? "",
@@ -126,7 +126,7 @@ export function ConfirmedPaymentsReport() {
   const exportExcel = async () => {
     const XLSX = await import("xlsx");
     const rows = filtered.map((p) => ({
-      Pedido: p.order_number,
+      Pedido: p.source==="table"?"Mesa "+p.order_number:p.order_number,
       Data: format(new Date(p.paid_at), "dd/MM/yyyy"),
       Hora: format(new Date(p.paid_at), "HH:mm"),
       Cliente: p.customer_name ?? "",
@@ -159,7 +159,7 @@ export function ConfirmedPaymentsReport() {
       startY: 28,
       head: [["Pedido","Data","Hora","Cliente","Telefone","Total","Pago","Forma","Status"]],
       body: filtered.map((p) => [
-        `#${p.order_number}`,
+        p.source==="table"?"Mesa "+p.order_number:`#${p.order_number}`,
         format(new Date(p.paid_at), "dd/MM/yyyy"),
         format(new Date(p.paid_at), "HH:mm"),
         p.customer_name ?? "-",
@@ -338,7 +338,7 @@ export function ConfirmedPaymentsReport() {
                 <TableBody>
                   {filtered.map((p: ConfirmedPayment) => (
                     <TableRow key={p.payment_id}>
-                      <TableCell className="font-mono text-xs">#{p.order_number}</TableCell>
+                      <TableCell className="font-mono text-xs">{p.source==="table"?"Mesa "+p.order_number:"#"+p.order_number}</TableCell>
                       <TableCell className="text-xs">
                         {format(new Date(p.paid_at), "dd/MM/yy HH:mm", { locale: ptBR })}
                       </TableCell>

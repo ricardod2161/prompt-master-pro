@@ -277,10 +277,11 @@ const tools = [
     type: "function",
     function: {
       name: "calcular_total",
-      description: "Calcula o valor total de um pedido com base nos itens e quantidades. Use quando precisar mostrar o resumo do pedido ao cliente.",
+      description: "Calcula o valor final dos itens e a taxa de entrega. Use antes do resumo final, com a modalidade escolhida pelo cliente.",
       parameters: {
         type: "object",
         properties: {
+          modalidade: { type: "string", enum: ["entrega", "retirada", "local"], description: "Modalidade escolhida; antes de escolher, consulte retirada apenas como subtotal estimado." },
           itens: {
             type: "array",
             description: "Lista de itens do pedido",
@@ -296,7 +297,7 @@ const tools = [
             }
           }
         },
-        required: ["itens"]
+        required: ["itens", "modalidade"]
       }
     }
   },
@@ -456,7 +457,7 @@ async function executeTool(
     case "consultar_pizza_meio_a_meio":
       return { text: await consultarPizzaMeioAMeio(supabase, unitId, args.sabores as string[], args.tamanho as string | undefined) };
     case "calcular_total":
-      return { text: await calcularTotal(supabase, unitId, args.itens as PedidoItem[]) };
+      return { text: await calcularTotal(supabase, unitId, args.itens as PedidoItem[], args.modalidade as string | undefined) };
     case "confirmar_pedido":
       return {
         text: await confirmarPedido(
@@ -835,7 +836,7 @@ async function buscarProduto(supabase: any, unitId: string, nome: string): Promi
     const maxP = p.max_price ? `R$ ${Number(p.max_price).toFixed(2).replace(".", ",")}` : null;
     const range = minP && maxP ? `Faixa: ${minP} a ${maxP}` : minP ? `Mínimo: ${minP}` : "Preço definido pelo cliente";
     return `💰 PREÇO VARIÁVEL — ${range}\n` +
-      `\n🔴 INSTRUÇÃO OBRIGATÓRIA: Se o cliente JÁ informou um valor (ex: "20 reais", "vinte de boi", "cinquenta de frango"), CHAME IMEDIATAMENTE confirmar_pedido com preco_informado = valor declarado. NÃO questione o preço. NÃO diga "não consigo registrar". Se o cliente NÃO disse um valor, pergunte: "Qual o valor que deseja gastar?"\n`;
+      `\n🔴 INSTRUÇÃO OBRIGATÓRIA: Se o cliente JÁ informou um valor (ex: "20 reais", "vinte de boi", "cinquenta de frango"), ANOTE o valor em preco_informado e só chame confirmar_pedido depois do resumo e confirmação explícita com preco_informado = valor declarado. NÃO questione o preço. NÃO diga "não consigo registrar". Se o cliente NÃO disse um valor, pergunte: "Qual o valor que deseja gastar?"\n`;
   };
 
   // Try direct ilike match first
@@ -904,7 +905,7 @@ function resolveVariation(variations: any, tamanho?: string | null): VariationRo
 
 
 type PedidoItem = { nome: string; quantidade: number; preco_informado?: number; tamanho?: string; sabores?: string[] };
-type HalfOption = { sizeKey: string; size: string; price: number; variation: string };
+type HalfOption = { sizeKey: string; size: string; price: number; variation: string; halfVariationIds: [string, string] };
 type HalfResult = { ok: true; productId: string; productName: string; flavors: string[]; options: HalfOption[]; selected: HalfOption | null } | { ok: false; reason: string };
 
 function isHalfItem(item: PedidoItem): boolean {
@@ -970,7 +971,7 @@ function resolveHalfPizza(products: any[], rule: string, flavors: string[], tama
     else if (preset && Number.isFinite(Number(preset.price)) && Number(preset.price) > 0) price = Number(preset.price);
     else continue;
     seen.add(key);
-    options.push({ sizeKey: key, size: av.name, price, variation: av.name + ": " + aLabel + " + " + bLabel });
+    options.push({ sizeKey: key, size: av.name, price, variation: av.name + ": " + aLabel + " + " + bLabel, halfVariationIds: [av.id, bv.id] });
   }
   if (!options.length) {
     return { ok: false, reason: "Esses sabores não têm um tamanho meio a meio disponível em comum. Peça ao cliente outro sabor ou tamanho; não invente preço." };
@@ -1005,89 +1006,67 @@ async function consultarPizzaMeioAMeio(supabase: any, unitId: string, sabores: s
   return formatHalfOptions(resolveHalfPizza(data || [], await readHalfRule(supabase, unitId), sabores, tamanho));
 }
 
-async function calcularTotal(
-  supabase: any,
-  unitId: string,
-  itens: PedidoItem[]
-): Promise<string> {
-  if (!itens || itens.length === 0) {
-    return "Nenhum item informado para calcular.";
-  }
+type ResolvedOrderLine = { product_id: string; product_name: string; variation_name: string | null; quantity: number; unit_price: number; total_price: number; notes?: string | null };
+type OrderQuote = { items: ResolvedOrderLine[]; subtotal: number; delivery_fee: number; total: number };
 
-  // Get all available products once for flexible matching
-  const { data: allProducts } = await supabase
-    .from("products")
-    .select("id, name, price, delivery_price, category:categories(name), variations:product_variations(id, name, price, available, sort_order)")
-    .eq("unit_id", unitId)
-    .eq("available", true);
+function quoteError(error: unknown): string {
+  const message = String((error as { message?: string })?.message || error || "");
+  if (message.includes("DELIVERY_DISABLED")) return "A entrega está indisponível no momento; ofereça retirada no local.";
+  if (message.includes("DELIVERY_MINIMUM")) return "O pedido não atingiu o valor mínimo de entrega. Mínimo: R$ " + (message.match(/DELIVERY_MINIMUM:([0-9.]+)/)?.[1] || "consulte o restaurante");
+  if (message.includes("INVALID_CHANGE")) return "O valor para troco é menor que o total. Confirme novamente.";
+  if (message.includes("PRICE_CHANGED")) return "O cardápio foi atualizado. Recalcule e peça nova confirmação.";
+  if (message.includes("VARIATION") || message.includes("HALF")) return "Confirme um tamanho e os sabores cadastrados e disponíveis.";
+  if (message.includes("INVALID_VARIABLE_PRICE")) return "O valor informado não está entre os limites cadastrados. Confirme com o restaurante.";
+  return "Não consegui validar o pedido agora. Confira cardápio e tente novamente, sem inventar valores.";
+}
 
-  let total = 0;
-  const detalhes: string[] = [];
-  const itensNaoEncontrados: string[] = [];
-
-  const halfRule = itens.some(isHalfItem) ? await readHalfRule(supabase, unitId) : "predefined";
+async function resolveWhatsAppOrder(supabase: any, unitId: string, itens: PedidoItem[], modalidade?: string): Promise<{ input: any[]; quote: OrderQuote } | { error: string }> {
+  if (!Array.isArray(itens) || !itens.length || itens.length > 100) return { error: "Informe os itens do pedido." };
+  const { data: allProducts, error } = await supabase.from("products")
+    .select("id,name,price,delivery_price,is_variable_price,min_price,max_price,category:categories(name),variations:product_variations(id,name,price,delivery_price,available,sort_order)")
+    .eq("unit_id",unitId).eq("available",true);
+  if (error || !allProducts) return { error: "Não consegui consultar o cardápio agora." };
+  const rule = itens.some(isHalfItem) ? await readHalfRule(supabase,unitId) : "predefined";
+  const input: any[] = [];
   for (const item of itens) {
+    if (!Number.isInteger(item.quantidade) || item.quantidade < 1 || item.quantidade > 99) return { error: "Quantidade inválida para " + item.nome };
     if (isHalfItem(item)) {
-      if (!Number.isInteger(item.quantidade) || item.quantidade < 1) {
-        itensNaoEncontrados.push("Pizza meio a meio: quantidade deve ser um número inteiro de pizzas.");
-        continue;
-      }
-      const half = resolveHalfPizza(allProducts || [], halfRule, item.sabores || [], item.tamanho);
-      if (!half.ok || !half.selected) {
-        itensNaoEncontrados.push(formatHalfOptions(half));
-        continue;
-      }
-      const subtotal = Math.round(half.selected.price * item.quantidade * 100) / 100;
-      total += subtotal;
-      detalhes.push(`• ${item.quantidade}x ${half.productName} (${half.selected.variation}) - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
+      const half = resolveHalfPizza(allProducts, rule, item.sabores || [], item.tamanho);
+      if (!half.ok || !half.selected) return { error: formatHalfOptions(half) };
+      input.push({product_id:half.productId,quantity:item.quantidade,half_variation_ids:half.selected.halfVariationIds,
+        notes:"Metade "+half.flavors[0]+" / metade "+half.flavors[1]});
       continue;
     }
-    // Try direct match first, then fuzzy
-    let product = allProducts?.find((p: any) =>
-      p.name.toLowerCase().includes(item.nome.toLowerCase()) ||
-      item.nome.toLowerCase().includes(p.name.toLowerCase())
-    );
-
-    if (!product && allProducts) {
-      product = findBestProductMatch(
-        allProducts as Array<{ id: string; name: string; price: number; delivery_price: number | null }>,
-        item.nome
-      );
+    const normalized = normalizeProductName(String(item.nome || ""));
+    if (!normalized) return { error: "Informe o nome do produto." };
+    const exact = allProducts.filter((p:any)=>normalizeProductName(p.name)===normalized);
+    const candidates = exact.length ? exact : allProducts.filter((p:any)=>{
+      const n=normalizeProductName(p.name); return n.includes(normalized) || normalized.includes(n);
+    });
+    if (candidates.length !== 1) return { error: "Produto não identificado com segurança: "+item.nome+". Consulte o cardápio e confirme o nome exato." };
+    const product = candidates[0];
+    const variation = resolveVariation(product.variations,item.tamanho);
+    if (Array.isArray(product.variations) && product.variations.length && !variation) return { error: "Escolha a opção de "+product.name+": "+listVariationNames(product.variations) };
+    let price: number | undefined;
+    if (product.is_variable_price && !variation) {
+      price = Number(item.preco_informado || parseMonetaryValueFromText(item.nome));
+      if (!Number.isFinite(price) || price <= 0) return { error: "Informe o valor desejado de "+product.name+"." };
     }
+    input.push({product_id:product.id,quantity:item.quantidade,variation_id:variation?.id||null,unit_price:price});
+  }
+  const { data: quote, error: quoteErr }=await supabase.rpc("quote_order_items",{_unit_id:unitId,_items:input,_delivery:modalidade==="entrega",_allow_variable:true});
+  if (quoteErr || !quote) return {error:quoteError(quoteErr)};
+  return {input,quote:quote as OrderQuote};
+}
 
-    if (product) {
-      const typedProduct = product as { name: string; price: number; delivery_price: number | null; variations?: any[] };
-      const variation = resolveVariation(typedProduct.variations, (item as any).tamanho);
-      if (!variation && hasVariations(typedProduct.variations)) {
-        itensNaoEncontrados.push(
-          `${item.nome} (falta escolher o tamanho: ${listVariationNames(typedProduct.variations)})`
-        );
-        continue;
-      }
-      const preco = variation ? Number(variation.price) : typedProduct.price;
-      const nomeExibido = variation ? `${typedProduct.name} (${variation.name})` : typedProduct.name;
-      const subtotal = preco * item.quantidade;
-      total += subtotal;
-      detalhes.push(`• ${item.quantidade}x ${nomeExibido} - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
-    } else {
-      itensNaoEncontrados.push(item.nome);
-    }
-  }
-
-  if (itensNaoEncontrados.length > 0) {
-    return "⚠️ Falta confirmar itens ou tamanhos. Não apresente um total parcial nem confirme o pedido.\n" + itensNaoEncontrados.join("\n");
-  }
-  let resultado = "📋 *RESUMO DO PEDIDO*\n\n";
-  if (detalhes.length > 0) {
-    resultado += detalhes.join("\n") + "\n\n";
-    resultado += `💰 *TOTAL: R$ ${total.toFixed(2).replace(".", ",")}*`;
-  }
-  
-  if (itensNaoEncontrados.length > 0) {
-    resultado += `\n\n⚠️ Itens não encontrados: ${itensNaoEncontrados.join(", ")}`;
-  }
-
-  return resultado;
+async function calcularTotal(supabase:any, unitId:string, itens:PedidoItem[], modalidade?:string):Promise<string>{
+  const result=await resolveWhatsAppOrder(supabase,unitId,itens,modalidade);
+  if ("error" in result) return "⚠️ "+result.error;
+  const quote=result.quote;
+  let message="📋 *RESUMO DO PEDIDO*\n\n"+quote.items.map(item=>"• "+item.quantity+"x "+item.product_name+(item.variation_name?" ("+item.variation_name+")":"")+" - R$ "+Number(item.total_price).toFixed(2).replace(".",",")).join("\n");
+  if (modalidade==="entrega") message+="\nTaxa de entrega: R$ "+Number(quote.delivery_fee).toFixed(2).replace(".",",");
+  if (!modalidade) message+="\nSubtotal antes de escolher a modalidade (entrega pode ter taxa).";
+  return message+"\n💰 *TOTAL: R$ "+Number(quote.total).toFixed(2).replace(".",",")+"*";
 }
 
 interface ConfirmarPedidoArgs {
@@ -1159,251 +1138,26 @@ async function confirmarPedido(
   };
   const paymentMethod = paymentMap[pagamento.forma] || "cash";
 
-  // Channel is ALWAYS "whatsapp" for orders coming from WhatsApp webhook
-  const channel = "whatsapp";
-
-  // Find products and calculate total
-  const orderItems: Array<{
-    product_id: string;
-    product_name: string;
-    variation_name: string | null;
-    unit_price: number;
-    quantity: number;
-    total_price: number;
-    notes?: string;
-  }> = [];
-  let totalPrice = 0;
-
-  // Get all available products for flexible matching
-  const { data: allProducts } = await supabase
-    .from("products")
-    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price, category:categories(name), variations:product_variations(id, name, price, available, sort_order)")
-    .eq("unit_id", unitId)
-    .eq("available", true);
-
-  const itensNaoEncontrados: string[] = [];
-
-  const halfRule = itens.some(isHalfItem) ? await readHalfRule(supabase, unitId) : "predefined";
-  for (const item of itens) {
-    if (isHalfItem(item)) {
-      if (!Number.isInteger(item.quantidade) || item.quantidade < 1) {
-        itensNaoEncontrados.push("Pizza meio a meio: quantidade deve ser um número inteiro de pizzas.");
-        continue;
-      }
-      const half = resolveHalfPizza(allProducts || [], halfRule, item.sabores || [], item.tamanho);
-      if (!half.ok || !half.selected) {
-        itensNaoEncontrados.push(formatHalfOptions(half));
-        continue;
-      }
-      const subtotal = Math.round(half.selected.price * item.quantidade * 100) / 100;
-      totalPrice += subtotal;
-      orderItems.push({
-        product_id: half.productId,
-        product_name: half.productName,
-        variation_name: half.selected.variation,
-        unit_price: half.selected.price,
-        quantity: item.quantidade,
-        total_price: subtotal,
-        notes: "Metade " + half.flavors[0] + " / metade " + half.flavors[1],
-      });
-      continue;
-    }
-    // First try direct match with full normalization (accents, hyphens, stopwords)
-    // Use reduce to find BEST match (most specific), not just first match
-    const normalizedItemName = normalizeProductName(item.nome);
-    const directMatches = (allProducts || []).filter((p: any) => {
-      const normalizedP = normalizeProductName(p.name);
-      return normalizedP.includes(normalizedItemName) || normalizedItemName.includes(normalizedP);
-    });
-    
-    let directMatch: any = null;
-    if (directMatches.length === 1) {
-      directMatch = directMatches[0];
-    } else if (directMatches.length > 1) {
-      // Pick the most specific match: smallest length difference = best fit
-      directMatch = directMatches.reduce((best: any, curr: any) => {
-        const bestDiff = Math.abs(normalizeProductName(best.name).length - normalizedItemName.length);
-        const currDiff = Math.abs(normalizeProductName(curr.name).length - normalizedItemName.length);
-        return currDiff < bestDiff ? curr : best;
-      });
-      console.log(`[ORDER] Best direct match from ${directMatches.length} candidates: "${item.nome}" → "${directMatch.name}"`);
-    }
-
-    let product = directMatch;
-    
-    // If no direct match, try keyword-based single match
-    if (!product && allProducts) {
-      const itemKeyword = getProductKeyword(item.nome);
-      if (itemKeyword) {
-        const keywordMatches = allProducts.filter((p: any) => getProductKeyword(p.name) === itemKeyword);
-        if (keywordMatches.length === 1) {
-          product = keywordMatches[0];
-          console.log(`[ORDER] Keyword single-match: "${item.nome}" → "${(product as any).name}" (keyword: "${itemKeyword}")`);
-        }
-      }
-    }
-
-    // If still no match, use flexible matching
-    if (!product && allProducts) {
-      product = findBestProductMatch(
-        allProducts as Array<{ id: string; name: string; price: number; delivery_price: number | null }>,
-        item.nome
-      );
-    }
-
-    if (product) {
-      const typedProduct = product as { id: string; name: string; price: number; delivery_price: number | null; is_variable_price: boolean; min_price: number | null; max_price: number | null; variations?: any[] };
-
-      // Produtos com tamanhos/opções: o preço vem SEMPRE da variação escolhida
-      const variation = resolveVariation(typedProduct.variations, item.tamanho);
-      if (hasVariations(typedProduct.variations) && !variation) {
-        itensNaoEncontrados.push(
-          `${item.nome} — falta escolher o tamanho (${listVariationNames(typedProduct.variations)})`
-        );
-        console.log(`[ORDER] Missing variation for "${item.nome}"`);
-        continue;
-      }
-      if (variation) {
-        const precoVar = Number(variation.price);
-        const subtotalVar = precoVar * item.quantidade;
-        totalPrice += subtotalVar;
-        orderItems.push({
-          product_id: typedProduct.id,
-          product_name: typedProduct.name,
-          variation_name: variation.name,
-          unit_price: precoVar,
-          quantity: item.quantidade,
-          total_price: subtotalVar
-        });
-        console.log(`[ORDER] Matched "${item.nome}" → "${typedProduct.name} (${variation.name})" @ R$ ${precoVar}`);
-        continue;
-      }
-
-      // Se produto tem preço variável, usar valor informado pelo cliente
-      let preco = typedProduct.price;
-      const isVariable = typedProduct.is_variable_price || preco === 0;
-
-      if (isVariable) {
-        // Priority 1: preco_informado from LLM tool call
-        if ((item as any).preco_informado) {
-          preco = Number((item as any).preco_informado);
-          console.log(`[ORDER] Variável: usando preco_informado=${preco} para "${typedProduct.name}"`);
-        }
-        // Priority 2: parseMonetaryValueFromText from item name (covers extenso)
-        else {
-          const valorExtracted = parseMonetaryValueFromText(item.nome);
-          if (valorExtracted && valorExtracted > 0) {
-            preco = valorExtracted;
-            console.log(`[ORDER] Variável: extraiu do nome "${item.nome}" → R$ ${preco}`);
-          }
-        }
-        // Validate against min/max if configured
-        if (preco > 0 && typedProduct.min_price && preco < typedProduct.min_price) {
-          console.log(`[ORDER] Preço ${preco} abaixo do mínimo ${typedProduct.min_price} — usando mínimo`);
-          preco = typedProduct.min_price;
-        }
-        if (preco > 0 && typedProduct.max_price && preco > typedProduct.max_price) {
-          console.log(`[ORDER] Preço ${preco} acima do máximo ${typedProduct.max_price} — usando máximo`);
-          preco = typedProduct.max_price;
-        }
-      }
-
-      const subtotal = preco * item.quantidade;
-      totalPrice += subtotal;
-      orderItems.push({
-        product_id: typedProduct.id,
-        product_name: typedProduct.name,
-        variation_name: null,
-        unit_price: preco,
-        quantity: item.quantidade,
-        total_price: subtotal
-      });
-      console.log(`[ORDER] Matched "${item.nome}" → "${typedProduct.name}" @ R$ ${preco}`);
-    } else {
-      itensNaoEncontrados.push(item.nome);
-      console.log(`[ORDER] No match found for "${item.nome}"`);
-    }
-  }
-
-  if (orderItems.length === 0) {
-    return `❌ Não encontrei nenhum dos produtos informados no cardápio. Itens não encontrados: ${itensNaoEncontrados.join(", ")}. Por favor, verifique os nomes exatos no cardápio.`;
-  }
-
-  // Do not create a partially fulfilled order without the customer's consent.
-  if (itensNaoEncontrados.length > 0) {
-    return "❌ Pedido ainda não registrado. Confirme os itens ou tamanhos pendentes com o cliente:\n" + itensNaoEncontrados.join("\n");
-  }
-
-  // Build notes with additional info
-  const notesArray: string[] = [];
-  // Add delivery mode info to notes
-  if (modalidade === "entrega") {
-    notesArray.push("🚚 Modalidade: Entrega");
-  } else if (modalidade === "retirada") {
-    notesArray.push("🏃 Modalidade: Retirada no local");
-  } else if (modalidade === "local") {
-    notesArray.push("🍽️ Modalidade: Consumo no local");
-  }
+  if (!["entrega","retirada","local"].includes(modalidade) || !paymentMap[pagamento.forma]) return "❌ Confirme a modalidade e a forma de pagamento.";
+  const resolved=await resolveWhatsAppOrder(supabase,unitId,itens,modalidade);
+  if ("error" in resolved) return "❌ Pedido não registrado: "+resolved.error;
+  let orderItems=resolved.quote.items;
+  let totalPrice=Number(resolved.quote.total);
+  const deliveryFee=Number(resolved.quote.delivery_fee);
+  if (pagamento.forma==="dinheiro" && pagamento.troco_para != null && pagamento.troco_para<totalPrice) return "❌ O valor indicado para troco é menor que o total de R$ "+totalPrice.toFixed(2).replace(".",",")+". Confirme novamente.";
+  const notesArray: string[] = ["Modalidade: "+modalidade];
   if (observacoes) notesArray.push(observacoes);
-  if (pagamento.forma === "dinheiro" && pagamento.troco_para) {
-    notesArray.push(`💵 Troco para: R$ ${pagamento.troco_para.toFixed(2).replace(".", ",")}`);
-  }
-  // Add explicit warning about items not found so operator sees it
-  if (itensNaoEncontrados.length > 0) {
-    notesArray.push(`⚠️ ITENS NÃO ENCONTRADOS: ${itensNaoEncontrados.join(", ")}`);
-  }
-
-  // Create order
-  const { data: order, error: orderError } = await supabase
-    .from("orders")
-    .insert({
-      unit_id: unitId,
-      channel: channel,
-      status: "pending",
-      total_price: totalPrice,
-      customer_name: cliente.nome,
-      customer_phone: customerPhone,
-      notes: notesArray.length > 0 ? notesArray.join(" | ") : null
-    })
-    .select("id, order_number")
-    .single();
-
-  if (orderError) {
-    console.error("Error creating order:", orderError);
-    return "❌ Erro ao registrar o pedido. Por favor, tente novamente ou entre em contato por telefone.";
-  }
-
-  // Create order items
-  const itemsToInsert = orderItems.map(item => ({
-    order_id: order.id,
-    product_id: item.product_id,
-    product_name: item.product_name,
-    variation_name: item.variation_name,
-    unit_price: item.unit_price,
-    quantity: item.quantity,
-    total_price: item.total_price,
-    notes: item.notes || null
-  }));
-
-  await supabase.from("order_items").insert(itemsToInsert);
-
-  // Create delivery order if modalidade is entrega
-  if (modalidade === "entrega" && endereco) {
-    const fullAddress = `${endereco.rua}, ${endereco.numero} - ${endereco.bairro}${endereco.referencia ? ` (${endereco.referencia})` : ""}`;
-    
-    await supabase.from("delivery_orders").insert({
-      order_id: order.id,
-      address: fullAddress
-    });
-  }
-
-  // Create payment record
-  await supabase.from("order_payments").insert({
-    order_id: order.id,
-    method: paymentMethod,
-    amount: totalPrice
+  if (pagamento.forma==="dinheiro" && pagamento.troco_para) notesArray.push("Troco para R$ "+pagamento.troco_para.toFixed(2));
+  const fullAddress=modalidade==="entrega" && endereco ? endereco.rua+", "+endereco.numero+" - "+endereco.bairro+(endereco.referencia?" ("+endereco.referencia+")":"") : null;
+  const {data:order,error:orderError}=await supabase.rpc("create_whatsapp_order_atomic",{
+    _unit_id:unitId,_items:resolved.input,_customer_name:cliente.nome,_customer_phone:customerPhone,
+    _notes:notesArray.join(" | "),_method:paymentMethod,_change_for:pagamento.troco_para||null,
+    _delivery_address:fullAddress,_expected_total:totalPrice
   });
-
+  if(orderError||!order) return "❌ Pedido não registrado: "+quoteError(orderError);
+  if(order.duplicate) return "⚠️ Você já tem um pedido recente em andamento: #"+order.order_number+".";
+  // The receipt is NOT registered here; only the payment intention is stored.
+  orderItems=order.quote.items; totalPrice=Number(order.total);
   // Generate Pix code if payment method is pix
   let pixPaymentCode: string | null = null;
   if (pagamento.forma === "pix") {
@@ -1489,7 +1243,7 @@ async function confirmarPedido(
   let stripePaymentUrl: string | null = null;
   try {
     const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-    if (stripeKey) {
+    if (stripeKey && pagamento.forma === "credito") {
       const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
       const stripeTimeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000));
       const stripeFetch = fetch(`${supabaseUrl}/functions/v1/create-order-payment`, {
@@ -1498,7 +1252,7 @@ async function confirmarPedido(
           "Content-Type": "application/json",
           "Authorization": `Bearer ${Deno.env.get("SUPABASE_ANON_KEY") || ""}`,
         },
-        body: JSON.stringify({ orderId: order.id, unitId }),
+        body: JSON.stringify({ orderId: order.id, unitId, trackingToken: order.tracking_token }),
       }).then(async (r) => r.ok ? (await r.json()).url as string : null).catch(() => null);
       const stripeResult = await Promise.race([stripeFetch, stripeTimeout]);
       if (stripeResult) {
@@ -1536,6 +1290,7 @@ async function confirmarPedido(
     resultado += `• ${item.quantity}x ${item.product_name}${item.variation_name ? " (" + item.variation_name + ")" : ""} - R$ ${item.total_price.toFixed(2).replace(".", ",")}\n`;
   }
   
+  if (modalidade === "entrega") resultado += `\n🚚 *Taxa de entrega:* R$ ${deliveryFee.toFixed(2).replace(".", ",")}\n`;
   resultado += `\n💰 *Total:* R$ ${totalPrice.toFixed(2).replace(".", ",")}\n\n`;
   resultado += `📍 *Modalidade:* ${modalidadeLabel[modalidade]}\n`;
   
@@ -1546,7 +1301,7 @@ async function confirmarPedido(
     }
   }
   
-  resultado += `💳 *Pagamento:* ${formasPagamentoLabel[pagamento.forma]}\n`;
+  resultado += `💳 *Forma de pagamento:* ${formasPagamentoLabel[pagamento.forma]} (aguardando recebimento)\n`;
   
   if (pagamento.forma === "dinheiro" && pagamento.troco_para) {
     const troco = pagamento.troco_para - totalPrice;
@@ -2632,7 +2387,7 @@ Valores por EXTENSO: "vinte reais", "trinta de frango", "cinquenta de boi", "vin
 Se sim → MEMORIZE imediatamente como preco_informado.
 
 Quando buscar_produto retornar "PREÇO VARIÁVEL":
-→ Cliente JÁ disse valor → CHAME IMEDIATAMENTE confirmar_pedido com preco_informado = valor
+→ Cliente JÁ disse valor → ANOTE o valor em preco_informado e só chame confirmar_pedido depois do resumo e confirmação explícita com preco_informado = valor
 → Cliente NÃO disse valor → pergunte SOMENTE: "Qual o valor que deseja gastar?"
 
 ━━━ LEI #2 — EXTRAÇÃO DE VALOR MONETÁRIO (DÍGITOS + EXTENSO) ━━━
@@ -3031,7 +2786,7 @@ LEI #1 — PRODUTO COM PREÇO VARIÁVEL (price=0 / "Preço por quantidade"):
 ANTES de qualquer busca de produto, verifique se a mensagem do cliente contém um valor monetário (ex: "20 reais", "R$30", "cinquenta reais", "50 de boi"). Se sim, MEMORIZE esse valor como preco_informado.
 
 Quando buscar_produto retornar "PRODUTO DE PREÇO VARIÁVEL":
-→ Se o cliente JÁ disse um valor: CHAME IMEDIATAMENTE confirmar_pedido com preco_informado = [valor dito]
+→ Se o cliente JÁ disse um valor: ANOTE o valor em preco_informado e só chame confirmar_pedido depois do resumo e confirmação explícita com preco_informado = [valor dito]
 → Se o cliente NÃO disse um valor: pergunte SOMENTE "Qual o valor que deseja gastar nessa porção?"
 
 EXEMPLOS OBRIGATÓRIOS:
@@ -3135,7 +2890,7 @@ Cliente: "sim"
 🔴🔴🔴 REGRA CRÍTICA #7 - PRODUTOS SEM PREÇO DEFINIDO (PREÇO VARIÁVEL) 🔴🔴🔴
 - Quando um produto aparece no cardápio como "Preço por quantidade", significa que o preço é VARIÁVEL (porções por valor, kg, etc.)
 - Se o cliente informou um valor monetário (ex: "20 reais de carne", "50 de boi", "30 de frango"):
-  → ANOTE IMEDIATAMENTE como pedido — use confirmar_pedido com preco_informado = valor declarado
+  → ANOTE no resumo — use confirmar_pedido somente depois da confirmação explícita com preco_informado = valor declarado
   → NÃO questione o preço — o cliente já informou quanto quer gastar
   → NÃO pergunte "o produto está com R$ 0,00, quer mesmo assim?" — NUNCA faça isso
   → NÃO peça confirmação de preço — anote e siga para modalidade/pagamento
@@ -3157,7 +2912,7 @@ Cliente: "sim"
 
 ⚠️ OUTRAS REGRAS IMPORTANTES:
 1. NUNCA responda com JSON, código ou dados técnicos
-2. NUNCA pule etapas do fluxo - siga a ordem: modalidade → endereço → pagamento → resumo → confirmar
+2. NUNCA pule etapas do fluxo - siga a ordem: modalidade → endereço → pagamento → resumo → confirmar. Antes do resumo FINAL chame calcular_total com modalidade (entrega/retirada/local); em entrega mostre a taxa separada e confira o pedido mínimo. Nunca afirme que pagamento foi recebido.
 3. NUNCA finalize pedido sem TODOS os dados E confirmação explícita
 4. SEMPRE confirme os itens antes de pedir endereço/modalidade
 5. SEMPRE pergunte sobre troco se pagamento for dinheiro
@@ -3303,7 +3058,7 @@ ETAPA 9 - RESUMO E CONFIRMAÇÃO:
 ✓ Forma de pagamento confirmada (coletada na ETAPA 7)
 ✓ Troco — se pagamento for dinheiro (coletado na ETAPA 8)
 🚫 Se faltar QUALQUER um desses dados, volte para a etapa correspondente e colete ANTES de mostrar o resumo.
-OBRIGATÓRIO mostrar o resumo COMPLETO e pedir confirmação EXPLÍCITA:
+OBRIGATÓRIO chamar calcular_total com a modalidade antes do resumo COMPLETO; mostrar a taxa de entrega quando houver e pedir confirmação EXPLÍCITA:
 "📋 *RESUMO DO SEU PEDIDO*
 
 👤 *Cliente:* [Nome]
