@@ -261,6 +261,21 @@ const tools = [
   {
     type: "function",
     function: {
+      name: "consultar_pizza_meio_a_meio",
+      description: "Valida dois sabores de pizza disponíveis e calcula os preços reais por tamanho. Use SEMPRE quando o cliente pedir metade de um sabor e metade de outro, inclusive por voz ou foto. Não cria pedido.",
+      parameters: {
+        type: "object",
+        properties: {
+          sabores: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "Exatamente os dois sabores pedidos; nunca substitua por outro." },
+          tamanho: { type: "string", description: "Tamanho solicitado, se já escolhido." }
+        },
+        required: ["sabores"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "calcular_total",
       description: "Calcula o valor total de um pedido com base nos itens e quantidades. Use quando precisar mostrar o resumo do pedido ao cliente.",
       parameters: {
@@ -272,7 +287,8 @@ const tools = [
             items: {
               type: "object",
               properties: {
-                nome: { type: "string", description: "Nome do produto" },
+                nome: { type: "string", description: "Nome exato do produto. Para pizza de dois sabores use Pizza Meio a Meio." },
+                sabores: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "Obrigatório para pizza meio a meio: exatamente os dois sabores consultados. O item representa uma pizza inteira." },
                 quantidade: { type: "number", description: "Quantidade do item" },
                 tamanho: { type: "string", description: "Nome EXATO do tamanho/opção escolhida (ex: Pequena, Média, Grande), obrigatório quando o produto tem mais de uma opção" }
               },
@@ -306,7 +322,8 @@ const tools = [
             items: {
               type: "object",
               properties: {
-                nome: { type: "string", description: "Nome do produto" },
+                nome: { type: "string", description: "Nome exato do produto. Para pizza de dois sabores use Pizza Meio a Meio." },
+                sabores: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "Obrigatório para pizza meio a meio: exatamente os dois sabores consultados. O item representa uma pizza inteira." },
                 quantidade: { type: "number", description: "Quantidade" },
                 tamanho: { type: "string", description: "Nome EXATO do tamanho/opção escolhida pelo cliente (ex: Pequena, Média, Grande). Obrigatório quando o produto tem variações." }
               },
@@ -436,8 +453,10 @@ async function executeTool(
     }
     case "buscar_produto":
       return { text: await buscarProduto(supabase, unitId, args.nome as string) };
+    case "consultar_pizza_meio_a_meio":
+      return { text: await consultarPizzaMeioAMeio(supabase, unitId, args.sabores as string[], args.tamanho as string | undefined) };
     case "calcular_total":
-      return { text: await calcularTotal(supabase, unitId, args.itens as Array<{nome: string, quantidade: number}>) };
+      return { text: await calcularTotal(supabase, unitId, args.itens as PedidoItem[]) };
     case "confirmar_pedido":
       return {
         text: await confirmarPedido(
@@ -883,10 +902,113 @@ function resolveVariation(variations: any, tamanho?: string | null): VariationRo
   return partial || null;
 }
 
+
+type PedidoItem = { nome: string; quantidade: number; preco_informado?: number; tamanho?: string; sabores?: string[] };
+type HalfOption = { sizeKey: string; size: string; price: number; variation: string };
+type HalfResult = { ok: true; productId: string; productName: string; flavors: string[]; options: HalfOption[]; selected: HalfOption | null } | { ok: false; reason: string };
+
+function isHalfItem(item: PedidoItem): boolean {
+  return item.sabores !== undefined ||
+    /\bmeio a meio\b|\bmetade\b|1\/2|\+/.test(normalizeProductName(String(item.nome || "")));
+}
+
+function flavorKey(s: string): string {
+  return normalizeProductName(s).replace(/^pizza\s+(?:de\s+)?/, "").replace(/^metade\s+(?:de\s+)?/, "").trim();
+}
+
+function sizeKey(s: string): string {
+  return normalizeProductName(s).split(":")[0].replace(/\s*\(.*\)\s*$/, "").trim();
+}
+
+function labelFlavor(s: string): string {
+  return s.replace(/^pizza\s+(?:de\s+)?/i, "").trim();
+}
+
+function resolveHalfPizza(products: any[], rule: string, flavors: string[], tamanho?: string): HalfResult {
+  const splitProducts = products.filter(p => normalizeProductName(String(p.name)) === "pizza meio a meio");
+  if (splitProducts.length !== 1) return { ok: false, reason: "Pizza meio a meio não está habilitada neste cardápio." };
+  if (!Array.isArray(flavors) || flavors.length !== 2 || flavors.some(n => typeof n !== "string" || !n.trim())) {
+    return { ok: false, reason: "Informe exatamente dois sabores de pizza, um para cada metade." };
+  }
+  if (flavorKey(flavors[0]) === flavorKey(flavors[1])) {
+    return { ok: false, reason: "Os dois sabores são iguais. Confirme com o cliente se deseja uma pizza inteira desse sabor." };
+  }
+  const split = splitProducts[0];
+  const candidates = products.filter(p => p.id !== split.id && 
+    (normalizeProductName(String(p.name)).startsWith("pizza ") ||
+      normalizeProductName(String(p.category?.name || "")).includes("pizza")));
+  const matches = flavors.map(f => candidates.filter(p => flavorKey(String(p.name)) === flavorKey(f)));
+  if (matches.some(m => m.length !== 1)) {
+    const unknown = flavors.filter((_, i) => matches[i].length !== 1);
+    return { ok: false, reason: "Sabor indisponível ou não identificado com segurança: " + unknown.join(", ") + ". Consulte os sabores cadastrados; não substitua sem o cliente escolher." };
+  }
+  const [a, b] = matches.map(m => m[0]);
+  const [aLabel, bLabel] = [labelFlavor(a.name), labelFlavor(b.name)];
+  const configured = activeVariations(split.variations);
+  const va = activeVariations(a.variations), vb = activeVariations(b.variations);
+  const options: HalfOption[] = [];
+  const seen = new Set<string>();
+
+  for (const av of va) {
+    const key = sizeKey(av.name);
+    if (!key || seen.has(key)) continue;
+    const matchingA = va.filter(v => sizeKey(v.name) === key);
+    const matchingB = vb.filter(v => sizeKey(v.name) === key);
+    if (matchingA.length !== 1 || matchingB.length !== 1) continue;
+    const bv = matchingB[0];
+    const allowed = configured.filter(v => sizeKey(v.name) === key);
+    if (allowed.length === 0) continue; // preserve the sizes enabled for split pizzas
+    const preset = allowed.find(v => {
+      const pair = v.name.split(":").slice(1).join(":").split("+").map(flavorKey).sort();
+      return pair.length === 2 && pair.join("|") === [flavorKey(a.name), flavorKey(b.name)].sort().join("|");
+    });
+    const centsA = Math.round(Number(av.price) * 100), centsB = Math.round(Number(bv.price) * 100);
+    if (!Number.isFinite(centsA) || !Number.isFinite(centsB) || centsA <= 0 || centsB <= 0) continue;
+    let price: number;
+    if (rule === "average") price = Math.round((centsA + centsB) / 2) / 100;
+    else if (rule === "highest") price = Math.max(centsA, centsB) / 100;
+    else if (preset && Number.isFinite(Number(preset.price)) && Number(preset.price) > 0) price = Number(preset.price);
+    else continue;
+    seen.add(key);
+    options.push({ sizeKey: key, size: av.name, price, variation: av.name + ": " + aLabel + " + " + bLabel });
+  }
+  if (!options.length) {
+    return { ok: false, reason: "Esses sabores não têm um tamanho meio a meio disponível em comum. Peça ao cliente outro sabor ou tamanho; não invente preço." };
+  }
+  const selected = tamanho ? options.find(o => o.sizeKey === sizeKey(tamanho)) || null : null;
+  if (tamanho && !selected) {
+    return { ok: false, reason: "Tamanho indisponível para essa combinação. Opções: " +
+      options.map(o => o.size + " R$ " + o.price.toFixed(2).replace(".", ",")).join("; ") };
+  }
+  return { ok: true, productId: split.id, productName: split.name, flavors: [aLabel, bLabel], options, selected };
+}
+
+async function readHalfRule(supabase: any, unitId: string): Promise<string> {
+  const { data, error } = await supabase.from("unit_settings").select("pizza_half_price_rule").eq("unit_id", unitId).maybeSingle();
+  if (error) return "predefined";
+  return data?.pizza_half_price_rule || "predefined";
+}
+
+function formatHalfOptions(result: HalfResult): string {
+  if (!result.ok) return "⚠️ " + result.reason;
+  const title = "🍕 Pizza meio a meio: metade " + result.flavors[0] + " e metade " + result.flavors[1];
+  return title + "\n" + result.options.map(o => "• " + o.size + " - R$ " + o.price.toFixed(2).replace(".", ",")).join("\n") +
+    (result.selected ? "\nTamanho escolhido: " + result.selected.size : "\nPergunte qual dos tamanhos disponíveis o cliente prefere.") +
+    "\nÉ UMA pizza por unidade, com os dois sabores. Use sabores (nomes acima), tamanho e quantidade inteira em calcular_total e confirmar_pedido. Não some duas pizzas.";
+}
+
+async function consultarPizzaMeioAMeio(supabase: any, unitId: string, sabores: string[], tamanho?: string): Promise<string> {
+  const { data, error } = await supabase.from("products")
+    .select("id, name, price, category:categories(name), variations:product_variations(id, name, price, available, sort_order)")
+    .eq("unit_id", unitId).eq("available", true);
+  if (error) return "⚠️ Não consegui consultar os sabores agora. Tente novamente.";
+  return formatHalfOptions(resolveHalfPizza(data || [], await readHalfRule(supabase, unitId), sabores, tamanho));
+}
+
 async function calcularTotal(
   supabase: any,
   unitId: string,
-  itens: Array<{nome: string, quantidade: number}>
+  itens: PedidoItem[]
 ): Promise<string> {
   if (!itens || itens.length === 0) {
     return "Nenhum item informado para calcular.";
@@ -895,7 +1017,7 @@ async function calcularTotal(
   // Get all available products once for flexible matching
   const { data: allProducts } = await supabase
     .from("products")
-    .select("id, name, price, delivery_price, variations:product_variations(id, name, price, available, sort_order)")
+    .select("id, name, price, delivery_price, category:categories(name), variations:product_variations(id, name, price, available, sort_order)")
     .eq("unit_id", unitId)
     .eq("available", true);
 
@@ -903,7 +1025,23 @@ async function calcularTotal(
   const detalhes: string[] = [];
   const itensNaoEncontrados: string[] = [];
 
+  const halfRule = itens.some(isHalfItem) ? await readHalfRule(supabase, unitId) : "predefined";
   for (const item of itens) {
+    if (isHalfItem(item)) {
+      if (!Number.isInteger(item.quantidade) || item.quantidade < 1) {
+        itensNaoEncontrados.push("Pizza meio a meio: quantidade deve ser um número inteiro de pizzas.");
+        continue;
+      }
+      const half = resolveHalfPizza(allProducts || [], halfRule, item.sabores || [], item.tamanho);
+      if (!half.ok || !half.selected) {
+        itensNaoEncontrados.push(formatHalfOptions(half));
+        continue;
+      }
+      const subtotal = Math.round(half.selected.price * item.quantidade * 100) / 100;
+      total += subtotal;
+      detalhes.push(`• ${item.quantidade}x ${half.productName} (${half.selected.variation}) - R$ ${subtotal.toFixed(2).replace(".", ",")}`);
+      continue;
+    }
     // Try direct match first, then fuzzy
     let product = allProducts?.find((p: any) =>
       p.name.toLowerCase().includes(item.nome.toLowerCase()) ||
@@ -936,6 +1074,9 @@ async function calcularTotal(
     }
   }
 
+  if (itensNaoEncontrados.length > 0) {
+    return "⚠️ Falta confirmar itens ou tamanhos. Não apresente um total parcial nem confirme o pedido.\n" + itensNaoEncontrados.join("\n");
+  }
   let resultado = "📋 *RESUMO DO PEDIDO*\n\n";
   if (detalhes.length > 0) {
     resultado += detalhes.join("\n") + "\n\n";
@@ -951,7 +1092,7 @@ async function calcularTotal(
 
 interface ConfirmarPedidoArgs {
   cliente: { nome: string };
-  itens: Array<{ nome: string; quantidade: number; preco_informado?: number; tamanho?: string }>;
+  itens: PedidoItem[];
   modalidade: "entrega" | "retirada" | "local";
   endereco?: {
     rua: string;
@@ -1029,19 +1170,44 @@ async function confirmarPedido(
     unit_price: number;
     quantity: number;
     total_price: number;
+    notes?: string;
   }> = [];
   let totalPrice = 0;
 
   // Get all available products for flexible matching
   const { data: allProducts } = await supabase
     .from("products")
-    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price, variations:product_variations(id, name, price, available, sort_order)")
+    .select("id, name, price, delivery_price, is_variable_price, min_price, max_price, category:categories(name), variations:product_variations(id, name, price, available, sort_order)")
     .eq("unit_id", unitId)
     .eq("available", true);
 
   const itensNaoEncontrados: string[] = [];
 
+  const halfRule = itens.some(isHalfItem) ? await readHalfRule(supabase, unitId) : "predefined";
   for (const item of itens) {
+    if (isHalfItem(item)) {
+      if (!Number.isInteger(item.quantidade) || item.quantidade < 1) {
+        itensNaoEncontrados.push("Pizza meio a meio: quantidade deve ser um número inteiro de pizzas.");
+        continue;
+      }
+      const half = resolveHalfPizza(allProducts || [], halfRule, item.sabores || [], item.tamanho);
+      if (!half.ok || !half.selected) {
+        itensNaoEncontrados.push(formatHalfOptions(half));
+        continue;
+      }
+      const subtotal = Math.round(half.selected.price * item.quantidade * 100) / 100;
+      totalPrice += subtotal;
+      orderItems.push({
+        product_id: half.productId,
+        product_name: half.productName,
+        variation_name: half.selected.variation,
+        unit_price: half.selected.price,
+        quantity: item.quantidade,
+        total_price: subtotal,
+        notes: "Metade " + half.flavors[0] + " / metade " + half.flavors[1],
+      });
+      continue;
+    }
     // First try direct match with full normalization (accents, hyphens, stopwords)
     // Use reduce to find BEST match (most specific), not just first match
     const normalizedItemName = normalizeProductName(item.nome);
@@ -1163,10 +1329,9 @@ async function confirmarPedido(
     return `❌ Não encontrei nenhum dos produtos informados no cardápio. Itens não encontrados: ${itensNaoEncontrados.join(", ")}. Por favor, verifique os nomes exatos no cardápio.`;
   }
 
-  // Warn about items not found but continue with found items
-  let avisoItensNaoEncontrados = "";
+  // Do not create a partially fulfilled order without the customer's consent.
   if (itensNaoEncontrados.length > 0) {
-    avisoItensNaoEncontrados = `\n\n⚠️ *Atenção:* Não encontrei: ${itensNaoEncontrados.join(", ")}. O pedido foi feito apenas com os itens encontrados.`;
+    return "❌ Pedido ainda não registrado. Confirme os itens ou tamanhos pendentes com o cliente:\n" + itensNaoEncontrados.join("\n");
   }
 
   // Build notes with additional info
@@ -1216,7 +1381,8 @@ async function confirmarPedido(
     variation_name: item.variation_name,
     unit_price: item.unit_price,
     quantity: item.quantity,
-    total_price: item.total_price
+    total_price: item.total_price,
+    notes: item.notes || null
   }));
 
   await supabase.from("order_items").insert(itemsToInsert);
@@ -1367,7 +1533,7 @@ async function confirmarPedido(
   resultado += `📋 *Itens:*\n`;
   
   for (const item of orderItems) {
-    resultado += `• ${item.quantity}x ${item.product_name} - R$ ${item.total_price.toFixed(2).replace(".", ",")}\n`;
+    resultado += `• ${item.quantity}x ${item.product_name}${item.variation_name ? " (" + item.variation_name + ")" : ""} - R$ ${item.total_price.toFixed(2).replace(".", ",")}\n`;
   }
   
   resultado += `\n💰 *Total:* R$ ${totalPrice.toFixed(2).replace(".", ",")}\n\n`;
@@ -1419,8 +1585,6 @@ async function confirmarPedido(
 
   resultado += `\n🙏 *Agradecemos a preferência!*`;
   
-  // Add warning about items not found if any
-  resultado += avisoItensNaoEncontrados;
 
   return resultado;
 }
@@ -2439,6 +2603,15 @@ ABSOLUTAMENTE PROIBIDO:
   ❌ "o produto está com R$ 0,00 no sistema"
   ❌ Questionar preço quando cliente já informou o valor
   ❌ Pedir confirmação de preço quando cliente já disse quanto quer gastar
+
+━━━ LEI #3 — PIZZA DE DOIS SABORES / MEIO A MEIO ━━━
+Quando o cliente disser "meio a meio", "metade [sabor] e metade [sabor]", "uma de [sabor], a outra metade [sabor]", "1/2 [sabor] + 1/2 [sabor]" ou equivalente em texto, áudio ou foto, interprete como UMA pizza com dois sabores, salvo se ele deixar claro que quer duas pizzas inteiras.
+1. Use consultar_pizza_meio_a_meio com exatamente os dois sabores mencionados. Se faltar um, pergunte. Se a ferramenta indicar indisponibilidade, ofereça consultar cardápio e espere nova escolha.
+2. Informe os tamanhos e preços calculados pela ferramenta (a regra depende do estabelecimento); pergunte o tamanho caso não tenha sido escolhido. Nunca invente preços, sabores ou tamanhos.
+3. Para calcular_total e confirmar_pedido, use UM item com nome "Pizza Meio a Meio", sabores ["sabor A", "sabor B"], quantidade 1 (ou número inteiro de pizzas solicitado) e tamanho exato escolhido. NUNCA trate as metades como dois itens ou duas pizzas; nunca use quantidade 0,5.
+4. Se pedir duas pizzas com combinações distintas, registre dois itens, cada um com seus dois sabores, tamanho e quantidade.
+5. No resumo mostre as duas metades, o tamanho, a quantidade de pizzas e o preço retornado pela ferramenta. Confirme o restante do pedido, modalidade, pagamento e endereço se necessário; só registre após confirmação explícita.
+6. Se o cliente pedir "uma de [sabor]" sem mencionar pizza ou metade e houver ambiguidade com porções, esclareça qual produto ele quer antes de registrar. Estas regras valem mesmo que mensagens anteriores falem de outro tipo de pedido.
 
 🚨🚨🚨 FIM DAS LEIS ABSOLUTAS 🚨🚨🚨
 
