@@ -26,7 +26,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DocSection } from "./DocSection";
-import { CodeBlock } from "./CodeBlock";
+import { DEMO_WHATSAPP_URL } from "@/lib/contact";
 
 export function DocumentationTab() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -36,9 +36,9 @@ export function DocumentationTab() {
       value: "intro",
       icon: BookOpen,
       title: "Introdução ao Sistema",
-      description: "Conheça o GastroHub e suas funcionalidades",
+      description: "Conheça o RestaurantOS e suas funcionalidades",
       badge: "Básico",
-      keywords: ["introdução", "gastrohub", "sistema", "funcionalidades", "sobre"],
+      keywords: ["introdução", "restaurantos", "sistema", "funcionalidades", "sobre"],
     },
     {
       value: "quickstart",
@@ -129,14 +129,6 @@ export function DocumentationTab() {
       keywords: ["ia", "inteligência", "artificial", "análise", "log", "problema"],
     },
     {
-      value: "install",
-      icon: Download,
-      title: "Instalação e Deploy",
-      description: "Como instalar e publicar",
-      badge: "Técnico",
-      keywords: ["instalação", "deploy", "publicar", "domínio", "lovable", "npm", "bun"],
-    },
-    {
       value: "faq",
       icon: HelpCircle,
       title: "FAQ e Suporte",
@@ -169,7 +161,7 @@ export function DocumentationTab() {
             <div>
               <CardTitle className="text-xl">Documentação & Ajuda</CardTitle>
               <CardDescription>
-                Guias completos de uso do sistema GastroHub
+                Guias completos de uso do sistema RestaurantOS
               </CardDescription>
             </div>
           </div>
@@ -231,14 +223,13 @@ export function DocumentationTab() {
               value="intro"
               icon={BookOpen}
               title="Introdução ao Sistema"
-              description="Conheça o GastroHub e suas funcionalidades"
+              description="Conheça o RestaurantOS e suas funcionalidades"
               badge="Básico"
             >
               <div className="space-y-4">
                 <p className="text-muted-foreground leading-relaxed">
-                  O <strong className="text-foreground">GastroHub</strong> é um sistema de gestão completo para restaurantes, 
-                  desenvolvido com tecnologias modernas como React, TypeScript e banco de dados em nuvem. 
-                  Ele oferece uma solução integrada para todas as operações do seu estabelecimento.
+                  O <strong className="text-foreground">RestaurantOS</strong> é um sistema de gestão completo para restaurantes, 
+                  bares, pizzarias e deliveries. Ele reúne pedidos, cozinha, mesas, caixa, estoque e atendimento em um só lugar.
                 </p>
                 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -585,16 +576,15 @@ export function DocumentationTab() {
             >
               <div className="space-y-4">
                 <p className="text-muted-foreground">
-                  Integre o WhatsApp ao sistema usando a Evolution API para atendimento e pedidos automatizados.
+                  Conecte o WhatsApp da sua unidade para atendimento automatizado com IA e acompanhamento de conversas em tempo real.
                 </p>
 
-                <h4 className="font-medium">Configuração</h4>
+                <h4 className="font-medium">Como conectar</h4>
                 <ol className="list-decimal list-inside space-y-1 text-sm text-muted-foreground">
-                  <li>Acesse a página de configurações do WhatsApp</li>
-                  <li>Configure a URL da sua instância Evolution API</li>
-                  <li>Insira o token de autenticação</li>
-                  <li>Defina o nome da instância</li>
-                  <li>Teste a conexão</li>
+                  <li>Acesse o menu WhatsApp → Configurações</li>
+                  <li>Clique em Conectar WhatsApp para gerar o QR Code</li>
+                  <li>Escaneie o QR Code com o celular dedicado do restaurante</li>
+                  <li>Configure o comportamento do atendente em Configurações → WhatsApp IA</li>
                 </ol>
 
                 <h4 className="font-medium">Funcionalidades</h4>
@@ -720,62 +710,6 @@ export function DocumentationTab() {
             </DocSection>
           )}
 
-          {/* Instalação */}
-          {filteredSections.some((s) => s.value === "install") && (
-            <DocSection
-              value="install"
-              icon={Download}
-              title="Instalação e Deploy"
-              description="Como instalar e publicar"
-              badge="Técnico"
-            >
-              <div className="space-y-4">
-                <h4 className="font-medium">Pré-requisitos</h4>
-                <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
-                  <li>Node.js 18+ ou Bun 1.0+</li>
-                  <li>Git instalado</li>
-                  <li>Conta no Lovable (para deploy)</li>
-                </ul>
-
-                <h4 className="font-medium">Instalação Local</h4>
-                <CodeBlock
-                  title="Comandos de instalação"
-                  language="bash"
-                  code={`# Clone o repositório
-git clone <URL_DO_REPOSITORIO>
-cd gastrohub
-
-# Instale as dependências
-npm install
-# ou com Bun (mais rápido)
-bun install
-
-# Inicie o servidor de desenvolvimento
-npm run dev
-# ou
-bun dev
-
-# Acesse no navegador
-# http://localhost:5173`}
-                />
-
-                <h4 className="font-medium">Deploy via Lovable</h4>
-                <ol className="list-decimal list-inside space-y-1 text-sm text-muted-foreground">
-                  <li>Faça login no Lovable</li>
-                  <li>Clique em "Publicar" no canto superior direito</li>
-                  <li>Aguarde o build ser concluído</li>
-                  <li>Seu app estará disponível em uma URL pública</li>
-                </ol>
-
-                <h4 className="font-medium">Domínio Customizado</h4>
-                <p className="text-sm text-muted-foreground">
-                  Para usar um domínio próprio, acesse as configurações do projeto no Lovable 
-                  e siga as instruções para configurar o DNS.
-                </p>
-              </div>
-            </DocSection>
-          )}
-
           {/* FAQ */}
           {filteredSections.some((s) => s.value === "faq") && (
             <DocSection
@@ -815,9 +749,19 @@ bun dev
 
                 <Alert className="border-primary/30 bg-primary/5">
                   <HelpCircle className="h-4 w-4 text-primary" />
-                  <AlertTitle>Precisa de mais ajuda?</AlertTitle>
-                  <AlertDescription className="text-sm">
-                    Entre em contato com o suporte técnico ou consulte a documentação completa no GitHub.
+                  <AlertTitle>Precisa de ajuda?</AlertTitle>
+                  <AlertDescription className="text-sm space-y-1">
+                    <p>Fale diretamente com o suporte do RestaurantOS:</p>
+                    <p>
+                      WhatsApp:{" "}
+                      <a href={DEMO_WHATSAPP_URL} target="_blank" rel="noreferrer" className="text-primary underline font-medium">
+                        Abrir atendimento no WhatsApp
+                      </a>{" "}
+                      · E-mail:{" "}
+                      <a href="mailto:ricardodelima1988@gmail.com" className="text-primary underline font-medium">
+                        ricardodelima1988@gmail.com
+                      </a>
+                    </p>
                   </AlertDescription>
                 </Alert>
               </div>

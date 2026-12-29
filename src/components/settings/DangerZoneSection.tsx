@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AlertTriangle, Trash2, Loader2, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,27 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
   const [isResetting, setIsResetting] = useState(false);
   const [showCounterConfirm, setShowCounterConfirm] = useState(false);
   const [isResettingCounter, setIsResettingCounter] = useState(false);
+  const [isDeveloper, setIsDeveloper] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setIsDeveloper(false);
+      return;
+    }
+    let active = true;
+    supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", user.id)
+      .eq("role", "developer")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active) setIsDeveloper(Boolean(data));
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   const handleFirstConfirm = () => {
     if (confirmText.trim().toLowerCase() !== unitName.trim().toLowerCase()) {
@@ -111,32 +132,34 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
         </CardContent>
       </Card>
 
-      <Card className="border-warning/50 bg-warning/5">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-warning">
-            <RotateCcw className="h-5 w-5" />
-            Resetar Contador de Pedidos
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Reseta a numeração dos pedidos para que o próximo pedido criado seja o <strong>#1</strong>.
-            Os pedidos existentes não serão apagados.
-          </p>
-          <p className="text-xs text-destructive/80 font-medium">
-            ⚠️ Atenção: O contador é global e compartilhado entre todas as unidades do sistema.
-            Resetar afetará a numeração de todas as unidades.
-          </p>
-          <Button
-            variant="outline"
-            onClick={() => setShowCounterConfirm(true)}
-            className="gap-2 border-warning text-warning hover:bg-warning/10"
-          >
-            <RotateCcw className="h-4 w-4" />
-            Resetar Contador
-          </Button>
-        </CardContent>
-      </Card>
+      {isDeveloper && (
+        <Card className="border-warning/50 bg-warning/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-warning">
+              <RotateCcw className="h-5 w-5" />
+              Resetar Contador de Pedidos (Somente Desenvolvedor)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Reseta a numeração dos pedidos para que o próximo pedido criado seja o <strong>#1</strong>.
+              Os pedidos existentes não serão apagados.
+            </p>
+            <p className="text-xs text-destructive/80 font-medium">
+              ⚠️ Atenção: O contador é global e compartilhado entre todas as unidades do sistema.
+              Resetar afetará a numeração de todas as unidades.
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => setShowCounterConfirm(true)}
+              className="gap-2 border-warning text-warning hover:bg-warning/10"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Resetar Contador
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Counter reset confirmation */}
       <AlertDialog open={showCounterConfirm} onOpenChange={setShowCounterConfirm}>

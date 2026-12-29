@@ -209,7 +209,7 @@ export function FinancialTab({ settings, onSettingsChange, onSave, isSaving, uni
             className="w-full sm:w-auto bg-gradient-to-r from-primary to-primary/90 hover:from-primary/90 hover:to-primary shadow-lg shadow-primary/25"
           >
             {isSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
-            Salvar Métodos de Pagamento
+            Salvar Taxas e Pagamentos
           </Button>
         </div>
       </SettingCard>
