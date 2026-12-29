@@ -114,7 +114,7 @@ export function HowItWorks() {
             E para começar, são 3 passos
           </h3>
           <p className="text-muted-foreground">
-            Você mesmo configura, no seu ritmo — e pode testar grátis por 14 dias
+            Você mesmo configura, no seu ritmo — e pode testar grátis por 30 dias
             antes de decidir.
           </p>
         </div>
