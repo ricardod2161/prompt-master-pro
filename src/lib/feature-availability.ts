@@ -6,14 +6,14 @@
 // Ao fechar cada integração (Fase 2), vire a chave correspondente e
 // reaudite os textos que dependem dela.
 export const FEATURE_AVAILABILITY = {
-  /** Contratação pública de assinatura (Stripe). Bloqueada até o billing fechar. */
-  subscriptionCheckout: false,
+  /** Contratação pública de assinatura (Asaas: Pix, Cartão e Boleto, 30 dias grátis). */
+  subscriptionCheckout: true,
   /** WhatsApp com IA (Evolution + OpenAI). */
   whatsappAi: true,
   /** Marketing com IA / voz (OpenAI + ElevenLabs). */
   marketingAi: true,
   /** Plano Enterprise comercializável (consenso da equipe: ainda não). */
   enterprisePlan: false,
-  /** Pagamento online de mesa (Stripe). Decisão Ricardo 26/12/2026: desativado até existir repasse por restaurante (Stripe Connect). Cliente paga no caixa/balcão. */
+  /** Pagamento online de mesa (Stripe). Decisão Ricardo 26/12/2026: desativado até existir repasse por restaurante (Split/Connect). Cliente paga no caixa/balcão. */
   tableOnlinePayment: false,
 } as const;

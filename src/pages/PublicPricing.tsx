@@ -58,7 +58,7 @@ export default function PublicPricing() {
             </span>
           </h1>
           <p className="text-lg text-muted-foreground">
-            Contratação online em breve. Fale com a gente para conhecer o sistema em demonstração.
+            Comece grátis por 30 dias. Pagamento via Pix, Cartão ou Boleto com segurança pelo Asaas.
           </p>
         </div>
 

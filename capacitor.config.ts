@@ -1,15 +1,11 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'app.lovable.faae96baaf6c4264be661a79bc2fe650',
+  appId: 'br.com.prsmart.restaurantos',
   appName: 'RestaurantOS',
   webDir: 'dist',
-  server: {
-    url: 'https://faae96ba-af6c-4264-be66-1a79bc2fe650.lovableproject.com?forceHideBadge=true',
-    cleartext: true
-  },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
     backgroundColor: '#000000'
   },
   ios: {

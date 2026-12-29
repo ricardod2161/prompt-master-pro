@@ -24,8 +24,6 @@ serve(async (req) => {
   try {
     logStep("Function started");
 
-    const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       throw new Error("No authorization header provided");
@@ -45,9 +43,9 @@ serve(async (req) => {
     
     const userId = userData.user.id;
     const userEmail = userData.user.email;
-    logStep("User authenticated");
+    logStep("User authenticated", { userId, email: userEmail });
 
-    // ✅ CHECK OVERRIDE FIRST — manual override always wins over Stripe
+    // ✅ 1) CHECK OVERRIDE FIRST — manual override always wins
     const serviceClient = createClient(supabaseUrl, supabaseServiceKey);
     const { data: override } = await serviceClient
       .from("access_overrides")
@@ -76,9 +74,34 @@ serve(async (req) => {
       });
     }
 
-    // Teste grátis automático de 14 dias (plano Pro) para contas novas sem assinatura
-    const TRIAL_DAYS = 14;
-    // O teste começa quando o primeiro restaurante é aberto (ou na criação da conta, se for mais recente)
+    // ✅ 2) CHECK owner_plans (fonte canônica para Asaas / Stripe webhook)
+    const { data: ownerPlan } = await serviceClient
+      .from("owner_plans")
+      .select("tier, status, current_period_end")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (ownerPlan && (ownerPlan.status === "active" || ownerPlan.status === "trialing")) {
+      const notExpired = !ownerPlan.current_period_end || new Date(ownerPlan.current_period_end).getTime() > Date.now();
+      if (notExpired) {
+        logStep("Active owner_plans record found", { tier: ownerPlan.tier, status: ownerPlan.status });
+        return new Response(JSON.stringify({
+          subscribed: true,
+          tier: ownerPlan.tier,
+          productId: null,
+          subscriptionEnd: ownerPlan.current_period_end,
+          status: ownerPlan.status,
+          isTrialing: ownerPlan.status === "trialing",
+          trialEnd: ownerPlan.status === "trialing" ? ownerPlan.current_period_end : null,
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+    }
+
+    // ✅ 3) Teste grátis automático de 30 dias (plano Pro) para contas novas sem assinatura
+    const TRIAL_DAYS = 30;
     let createdAtMs = new Date(userData.user.created_at).getTime();
     const { data: firstUnitRows } = await serviceClient
       .from("user_units")
@@ -99,9 +122,24 @@ serve(async (req) => {
       }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 });
     };
 
-    // A missing billing integration cannot invalidate an approved manual pilot or a legitimate trial.
-    if(!stripeKey){const trial=autoTrialResponse(); if(trial)return trial; throw new Error("Cobrança não configurada.");}
-    logStep("No override found, checking Stripe");
+    // ✅ 4) Fallback opcional Stripe (só se STRIPE_SECRET_KEY estiver configurada)
+    const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+    if (!stripeKey) {
+      logStep("No active owner_plan and STRIPE_SECRET_KEY not set — checking auto trial");
+      const trialRes = autoTrialResponse();
+      if (trialRes) return trialRes;
+      return new Response(JSON.stringify({
+        subscribed: false,
+        tier: null,
+        productId: null,
+        subscriptionEnd: null,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
+
+    logStep("Checking Stripe fallback");
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
     const customers = await stripe.customers.list({ email: userEmail, limit: 1 });
     
@@ -144,8 +182,8 @@ serve(async (req) => {
       const subscription = validSubscription;
       status = subscription.status;
       isTrialing = subscription.status === 'trialing';
-      subscriptionEnd = subscription.items.data[0]?.current_period_end
-        ? new Date(subscription.items.data[0].current_period_end * 1000).toISOString()
+      subscriptionEnd = subscription.current_period_end
+        ? new Date(subscription.current_period_end * 1000).toISOString()
         : null;
       trialEnd = subscription.trial_end
         ? new Date(subscription.trial_end * 1000).toISOString()
@@ -176,7 +214,7 @@ serve(async (req) => {
     }
 
     return new Response(JSON.stringify({
-      subscribed: !!validSubscription && !!tier,
+      subscribed: !!validSubscription,
       tier,
       productId,
       subscriptionEnd,

@@ -12,22 +12,22 @@ export function useSubscription() {
   const [isLoading, setIsLoading] = useState(false);
   const { toast } = useToast();
 
-  const createCheckout = useCallback(async (priceId: string): Promise<string | null> => {
+  const createCheckout = useCallback(async (tier: SubscriptionTier, extraUnits = 0): Promise<string | null> => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('create-checkout', {
-        body: { priceId }
+      const { data, error } = await supabase.functions.invoke('asaas-checkout', {
+        body: { tier, extraUnits }
       });
 
       if (error) {
-        throw new Error(error.message || 'Erro ao criar sessão de checkout');
+        throw new Error(error.message || 'Erro ao criar assinatura no Asaas');
       }
 
       if (data?.error) {
         if (data?.hasActiveSubscription) {
           toast({
             title: "Assinatura ativa",
-            description: "Você já possui uma assinatura ativa. Use 'Gerenciar Assinatura' para alterar seu plano.",
+            description: "Você já possui uma assinatura ativa.",
           });
           return null;
         }
@@ -95,7 +95,7 @@ export function useSubscription() {
       return;
     }
 
-    const url = await createCheckout(config.priceId);
+    const url = await createCheckout(tier);
     if (url) {
       window.open(url, '_blank');
     }

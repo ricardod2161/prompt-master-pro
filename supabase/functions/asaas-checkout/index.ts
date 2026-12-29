@@ -1,0 +1,188 @@
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+};
+
+const TIER_PRICES: Record<string, { name: string; value: number }> = {
+  starter: { name: "RestaurantOS Starter", value: 99 },
+  pro: { name: "RestaurantOS Pro", value: 199 },
+  enterprise: { name: "RestaurantOS Enterprise", value: 399 },
+};
+const EXTRA_UNIT_PRICE = 79;
+const TRIAL_DAYS = 30;
+
+function getAsaasBaseUrl(): string {
+  return (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase() === "production"
+    ? "https://api.asaas.com/v3"
+    : "https://api-sandbox.asaas.com/v3";
+}
+
+function addDaysIsoDate(days: number): string {
+  const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 10); // YYYY-MM-DD
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Método não permitido" }), {
+      status: 405, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+
+  try {
+    const asaasKey = Deno.env.get("ASAAS_API_KEY");
+    if (!asaasKey) {
+      return json({ error: "Asaas ainda não configurado no servidor (ASAAS_API_KEY)." }, 503);
+    }
+
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader?.startsWith("Bearer ")) return json({ error: "Não autenticado" }, 401);
+    const token = authHeader.slice(7);
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const admin = createClient(supabaseUrl, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    const { data: userData, error: userError } = await admin.auth.getUser(token);
+    if (userError || !userData?.user?.email) return json({ error: "Sessão inválida" }, 401);
+
+    const user = userData.user;
+    const body = await req.json().catch(() => ({}));
+    const tier = typeof body?.tier === "string" ? body.tier.toLowerCase() : "";
+    const tierInfo = TIER_PRICES[tier];
+    if (!tierInfo) return json({ error: "Plano inválido (use starter, pro ou enterprise)." }, 400);
+
+    const extraUnits = Math.max(0, Math.min(20, Number(body?.extraUnits ?? 0) || 0));
+    const totalValue = tierInfo.value + extraUnits * EXTRA_UNIT_PRICE;
+    const cpfCnpj = typeof body?.cpfCnpj === "string" ? body.cpfCnpj.replace(/\D/g, "") : "";
+    const billingType = ["PIX", "CREDIT_CARD", "BOLETO", "UNDEFINED"].includes(String(body?.billingType || "").toUpperCase())
+      ? String(body.billingType).toUpperCase()
+      : "UNDEFINED"; // Cliente escolhe Pix, Cartão ou Boleto no checkout Asaas
+
+    // Verifica se já tem assinatura ativa em owner_plans
+    const { data: existingPlan } = await admin
+      .from("owner_plans")
+      .select("status, asaas_customer_id, asaas_subscription_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (existingPlan?.status === "active" && existingPlan?.asaas_subscription_id) {
+      return json({
+        error: "Você já possui uma assinatura ativa.",
+        hasActiveSubscription: true,
+      }, 200);
+    }
+
+    const baseUrl = getAsaasBaseUrl();
+    const asaasHeaders = {
+      access_token: asaasKey,
+      "Content-Type": "application/json",
+    };
+
+    // 1) Busca ou cria cliente no Asaas
+    let customerId = existingPlan?.asaas_customer_id ?? null;
+    if (!customerId) {
+      const searchRes = await fetch(
+        `${baseUrl}/customers?email=${encodeURIComponent(user.email)}`,
+        { headers: asaasHeaders },
+      );
+      if (searchRes.ok) {
+        const searchData = await searchRes.json();
+        customerId = searchData?.data?.[0]?.id ?? null;
+      }
+    }
+
+    if (!customerId) {
+      const customerPayload: Record<string, unknown> = {
+        name: (user.user_metadata?.full_name as string) || user.email.split("@")[0],
+        email: user.email,
+        externalReference: user.id,
+      };
+      if (cpfCnpj.length === 11 || cpfCnpj.length === 14) {
+        customerPayload.cpfCnpj = cpfCnpj;
+      }
+      const createCustRes = await fetch(`${baseUrl}/customers`, {
+        method: "POST",
+        headers: asaasHeaders,
+        body: JSON.stringify(customerPayload),
+      });
+      const custData = await createCustRes.json();
+      if (!createCustRes.ok || !custData?.id) {
+        console.error("[ASAAS-CHECKOUT] create customer failed:", custData);
+        return json({ error: custData?.errors?.[0]?.description || "Erro ao cadastrar cliente no Asaas." }, 400);
+      }
+      customerId = custData.id;
+    }
+
+    // 2) Cria assinatura mensal com 30 dias grátis (nextDueDate = hoje + 30 dias)
+    const nextDueDate = addDaysIsoDate(TRIAL_DAYS);
+    const description = extraUnits > 0
+      ? `${tierInfo.name} + ${extraUnits} unidade(s) extra`
+      : tierInfo.name;
+
+    const subRes = await fetch(`${baseUrl}/subscriptions`, {
+      method: "POST",
+      headers: asaasHeaders,
+      body: JSON.stringify({
+        customer: customerId,
+        billingType,
+        value: totalValue,
+        nextDueDate,
+        cycle: "MONTHLY",
+        description,
+        externalReference: `${user.id}|${tier}|${extraUnits}`,
+      }),
+    });
+    const subData = await subRes.json();
+    if (!subRes.ok || !subData?.id) {
+      console.error("[ASAAS-CHECKOUT] create subscription failed:", subData);
+      return json({ error: subData?.errors?.[0]?.description || "Erro ao criar assinatura no Asaas." }, 400);
+    }
+
+    // 3) Busca link da primeira cobrança (invoiceUrl) para redirecionar o cliente
+    let invoiceUrl: string | null = null;
+    const payRes = await fetch(`${baseUrl}/subscriptions/${subData.id}/payments?limit=1`, {
+      headers: asaasHeaders,
+    });
+    if (payRes.ok) {
+      const payData = await payRes.json();
+      invoiceUrl = payData?.data?.[0]?.invoiceUrl ?? null;
+    }
+
+    // 4) Grava trial de 30 dias em owner_plans
+    const trialEndIso = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    await admin.from("owner_plans").upsert({
+      user_id: user.id,
+      tier,
+      status: "trialing",
+      extra_units: extraUnits,
+      billing_provider: "asaas",
+      asaas_customer_id: customerId,
+      asaas_subscription_id: subData.id,
+      current_period_end: trialEndIso,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "user_id" });
+
+    return json({
+      url: invoiceUrl,
+      subscriptionId: subData.id,
+      nextDueDate,
+      trialDays: TRIAL_DAYS,
+    });
+  } catch (e) {
+    console.error("[ASAAS-CHECKOUT] error:", e);
+    return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
+  }
+});

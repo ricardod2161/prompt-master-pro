@@ -22,11 +22,11 @@ const faqItems = [
   },
   {
     question: "Como funciona o período de teste?",
-    answer: "Todos os planos incluem 14 dias de teste grátis. Durante esse período, você tem acesso completo a todas as funcionalidades do plano escolhido. Você só será cobrado após o término do teste."
+    answer: "Todos os planos incluem 30 dias de teste grátis. Durante esse período, você tem acesso completo a todas as funcionalidades do plano escolhido. Você só será cobrado após o término do teste."
   },
   {
     question: "Quais formas de pagamento são aceitas?",
-    answer: "Aceitamos cartões de crédito (Visa, Mastercard, American Express), débito e PIX. Todos os pagamentos são processados de forma segura pelo Stripe."
+    answer: "Aceitamos Pix, Cartão de Crédito e Boleto Bancário. Todos os pagamentos e assinaturas são processados de forma segura pelo Asaas."
   },
   {
     question: "Posso cancelar a qualquer momento?",
@@ -67,7 +67,7 @@ export default function Pricing() {
             </h1>
             
             <p className="mx-auto max-w-2xl text-sm sm:text-base text-muted-foreground">
-              Comece grátis por 14 dias. Sem compromisso. Cancele quando quiser.
+              Comece grátis por 30 dias. Sem compromisso. Cancele quando quiser.
             </p>
 
             {/* Current Subscription Status */}

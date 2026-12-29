@@ -70,34 +70,15 @@ serve(async (req) => {
     });
     if (!hasAccess) throw new Error("Sem acesso a esta unidade");
 
-    // Check and consume credit
-    const { data: creditConsumed, error: creditError } = await supabase.rpc("consume_marketing_credit", {
-      _unit_id: unitId,
-      _user_id: userId,
-    });
-
-    if (creditError) {
-      console.error("Credit check error:", creditError);
-      throw new Error("Erro ao verificar créditos");
-    }
-
-    if (!creditConsumed) {
-      return new Response(JSON.stringify({ 
-        error: "Créditos esgotados. Compre mais créditos para continuar gerando imagens.",
-        code: "NO_CREDITS"
-      }), {
-        status: 402, 
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Gate da carteira IA — bloqueia antes de gastar crédito de marketing ou chamar o modelo
+    // 1) Gate da carteira IA e chaves — valida ANTES de consumir crédito pago da unidade
     const gate = await checkAISystem("marketing", 1);
     if (!gate.ok) return aiGateBlockedResponse(gate, corsHeaders);
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY não configurada");
-
+    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
+    if (!LOVABLE_API_KEY && !OPENAI_API_KEY) {
+      throw new Error("Nenhum provedor de imagem IA configurado (OPENAI_API_KEY / LOVABLE_API_KEY)");
+    }
 
     let prompt: string;
 
@@ -135,56 +116,116 @@ Do NOT include:
 
     console.log("Generating marketing image with prompt:", prompt.substring(0, 200));
 
-    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-3-pro-image-preview",
-        messages: [{ role: "user", content: prompt }],
-        modalities: ["image", "text"],
-      }),
-    });
+    let imageType = "png";
+    let base64Data: string | null = null;
+    let usedModel = "gpt-image-1";
 
-    if (!aiResponse.ok) {
-      const errText = await aiResponse.text();
-      console.error("AI Gateway error:", aiResponse.status, errText);
-      if (aiResponse.status === 429) {
-        return new Response(JSON.stringify({ error: "Limite de requisições excedido. Tente novamente em alguns minutos." }), {
-          status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    if (LOVABLE_API_KEY) {
+      usedModel = "google/gemini-3-pro-image-preview";
+      const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: usedModel,
+          messages: [{ role: "user", content: prompt }],
+          modalities: ["image", "text"],
+        }),
+      });
+
+      if (aiResponse.ok) {
+        const aiData = await aiResponse.json();
+        const _mu = aiData.usage ?? {};
+        await debitAISystem({
+          systemSlug: "marketing", amount: 1, model: usedModel,
+          tokensInput: _mu.prompt_tokens, tokensOutput: _mu.completion_tokens,
+          costUsd: await estimateCostUsd(usedModel, _mu.total_tokens ?? 0),
+          metadata: { function: "generate-marketing-image" },
         });
+        const imageData = aiData.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+        const base64Match = typeof imageData === "string"
+          ? imageData.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/)
+          : null;
+        if (base64Match) {
+          imageType = base64Match[1];
+          base64Data = base64Match[2];
+        }
+      } else if (!OPENAI_API_KEY) {
+        const errText = await aiResponse.text();
+        console.error("AI Gateway error:", aiResponse.status, errText);
+        if (aiResponse.status === 429) {
+          return new Response(JSON.stringify({ error: "Limite de requisições excedido. Tente novamente em alguns minutos." }), {
+            status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        if (aiResponse.status === 402) {
+          return new Response(JSON.stringify({ error: "Créditos insuficientes para geração de imagem." }), {
+            status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        throw new Error("Falha ao gerar imagem");
       }
-      if (aiResponse.status === 402) {
-        return new Response(JSON.stringify({ error: "Créditos insuficientes para geração de imagem." }), {
-          status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      throw new Error("Falha ao gerar imagem");
     }
 
-    const aiData = await aiResponse.json();
-    const _mu = aiData.usage ?? {};
-    await debitAISystem({
-      systemSlug: "marketing", amount: 1, model: "google/gemini-3-pro-image-preview",
-      tokensInput: _mu.prompt_tokens, tokensOutput: _mu.completion_tokens,
-      costUsd: await estimateCostUsd("google/gemini-3-pro-image-preview", _mu.total_tokens ?? 0),
-      metadata: { function: "generate-marketing-image" },
-    });
+    if (!base64Data && OPENAI_API_KEY) {
+      usedModel = "gpt-image-1";
+      const sizeMap: Record<string, string> = {
+        feed: "1024x1024",
+        cover: "1536x1024",
+        story: "1024x1536",
+      };
+      const oaiRes = await fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${OPENAI_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: usedModel,
+          prompt,
+          size: sizeMap[format] || "1024x1024",
+          n: 1,
+        }),
+      });
+      if (!oaiRes.ok) {
+        const errText = await oaiRes.text();
+        console.error("OpenAI Images error:", oaiRes.status, errText);
+        throw new Error("Falha ao gerar imagem via OpenAI");
+      }
+      const oaiData = await oaiRes.json();
+      base64Data = oaiData.data?.[0]?.b64_json ?? null;
+      imageType = "png";
+      await debitAISystem({
+        systemSlug: "marketing", amount: 1, model: usedModel,
+        costUsd: 0.04,
+        metadata: { function: "generate-marketing-image", provider: "openai" },
+      });
+    }
 
-    const imageData = aiData.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-
-    if (!imageData) {
-      console.error("No image in AI response:", JSON.stringify(aiData).substring(0, 500));
+    if (!base64Data) {
       throw new Error("Nenhuma imagem foi gerada. Tente novamente.");
     }
 
-    const base64Match = imageData.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
-    if (!base64Match) throw new Error("Formato de imagem inválido");
-
-    const imageType = base64Match[1];
-    const base64Data = base64Match[2];
+    // 2) Só consome o crédito de marketing da unidade depois que a imagem foi gerada com sucesso
+    const { data: creditConsumed, error: creditError } = await supabase.rpc("consume_marketing_credit", {
+      _unit_id: unitId,
+      _user_id: userId,
+    });
+    if (creditError) {
+      console.error("Credit check error:", creditError);
+      throw new Error("Erro ao verificar créditos");
+    }
+    if (!creditConsumed) {
+      return new Response(JSON.stringify({
+        error: "Créditos esgotados. Compre mais créditos para continuar gerando imagens.",
+        code: "NO_CREDITS",
+      }), {
+        status: 402,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const imageBytes = Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0));
 
     const fileName = `${userId}/${Date.now()}-${campaignType}.${imageType}`;

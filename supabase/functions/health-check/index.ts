@@ -1,8 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-// Health-check Super Admin (Fase 2): restrito a developer. Mostra presença
-// de segredos POR NOME (nunca valores) e conectividade quando configurado.
+// Health-check Super Admin: restrito a developer.
+// Mostra presença de segredos POR NOME (nunca valores) e conectividade real.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -12,9 +12,10 @@ const corsHeaders = {
 const SECRET_NAMES = [
   "OPENAI_API_KEY", "LOVABLE_API_KEY", "ELEVENLABS_API_KEY",
   "EVOLUTION_SERVER_URL", "EVOLUTION_SERVER_API_KEY", "EVOLUTION_ALLOWED_HOSTS",
-  "WHATSAPP_WEBHOOK_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
-  "STRIPE_PRICE_STARTER", "STRIPE_PRICE_PRO", "STRIPE_PRICE_ENTERPRISE",
-  "STRIPE_PRICE_EXTRA_UNIT", "FRONTEND_URL", "TABLE_ONLINE_PAYMENT_ENABLED",
+  "WHATSAPP_WEBHOOK_SECRET",
+  "ASAAS_API_KEY", "ASAAS_WEBHOOK_TOKEN", "ASAAS_ENVIRONMENT",
+  "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
+  "FRONTEND_URL", "TABLE_ONLINE_PAYMENT_ENABLED",
 ];
 
 const FUNCTIONS = [
@@ -73,19 +74,32 @@ serve(async (req) => {
   const { error: dbError } = await admin.from("units").select("id").limit(1);
 
   const connectivity: Record<string, string> = { database: dbError ? "error" : "ok" };
+
+  if (secrets.ASAAS_API_KEY) {
+    const asaasBase = (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase() === "production"
+      ? "https://api.asaas.com/v3"
+      : "https://api-sandbox.asaas.com/v3";
+    connectivity.asaas = await probe(`${asaasBase}/myAccount/commercialInfo`, {
+      access_token: Deno.env.get("ASAAS_API_KEY")!,
+    });
+  } else connectivity.asaas = "not_configured";
+
   if (secrets.STRIPE_SECRET_KEY) {
     connectivity.stripe = await probe("https://api.stripe.com/v1/account", {
       Authorization: `Bearer ${Deno.env.get("STRIPE_SECRET_KEY")}`,
     });
   } else connectivity.stripe = "not_configured";
+
   if (secrets.OPENAI_API_KEY) {
     connectivity.openai = await probe("https://api.openai.com/v1/models", {
       Authorization: `Bearer ${Deno.env.get("OPENAI_API_KEY")}`,
     });
   } else connectivity.openai = "not_configured";
+
   if (secrets.EVOLUTION_SERVER_URL) {
     connectivity.evolution = await probe(Deno.env.get("EVOLUTION_SERVER_URL")!, {});
   } else connectivity.evolution = "not_configured";
+
   connectivity.elevenlabs = secrets.ELEVENLABS_API_KEY ? "configured" : "not_configured";
 
   return json({

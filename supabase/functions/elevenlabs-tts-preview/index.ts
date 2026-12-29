@@ -30,6 +30,23 @@ serve(async (req) => {
   }
 
   try {
+    const admin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+    const { data: allowed } = await admin.rpc("hit_rate_limit", {
+      _bucket: "elevenlabs-tts-preview",
+      _key: userId,
+      _limit: 10,
+      _window_seconds: 3600,
+    });
+    if (allowed === false) {
+      return new Response(
+        JSON.stringify({ error: 'Limite de previews de voz atingido. Aguarde antes de tentar novamente.' }),
+        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
     const { voiceId, elevenlabs_api_key } = await req.json();
 
     if (!voiceId || typeof voiceId !== 'string' || voiceId.length > 64) {

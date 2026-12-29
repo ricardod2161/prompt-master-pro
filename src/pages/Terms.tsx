@@ -65,11 +65,11 @@ export default function Terms() {
             <li><strong>Enterprise (R$ 399/mês):</strong> tudo do Pro, até 5 unidades (unidade extra: +R$ 79/mês), relatórios consolidados das unidades, implantação assistida em todas as unidades e suporte 24h com prioridade na fila + atendimento humano em horário comercial</li>
           </ul>
           <p>
-            Todos os planos começam com um período de teste gratuito de 14 dias, sem
-            necessidade de cartão de crédito. Pagamentos são processados via Stripe.
+            Todos os planos começam com um período de teste gratuito de 30 dias, sem
+            necessidade de cartão de crédito. Pagamentos são processados via Asaas
+            (Pix, Cartão de Crédito ou Boleto).
             A cobrança é mensal e renovada automaticamente. Você pode cancelar a
-            qualquer momento através do portal do cliente, sem multa, mantendo o
-            acesso até o fim do período já pago.
+            qualquer momento, sem multa, mantendo o acesso até o fim do período já pago.
           </p>
 
           <p>

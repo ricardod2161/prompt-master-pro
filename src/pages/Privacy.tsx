@@ -60,7 +60,7 @@ export default function Privacy() {
             Não vendemos seus dados. Compartilhamos informações apenas com:
           </p>
           <ul>
-            <li><strong>Processadores de pagamento:</strong> Stripe (assinaturas e pagamentos de pedidos)</li>
+            <li><strong>Processadores de pagamento:</strong> Asaas (assinaturas via Pix, Cartão de Crédito e Boleto)</li>
             <li><strong>Serviços de mensagem:</strong> WhatsApp/Evolution API para notificações e atendimento (quando ativado)</li>
             <li><strong>Inteligência artificial:</strong> OpenAI (respostas e transcrição) e ElevenLabs (voz), quando os recursos de IA forem ativados — apenas o conteúdo necessário à função é enviado</li>
             <li><strong>Infraestrutura:</strong> Supabase (banco de dados e autenticação) e Vercel (hospedagem do site)</li>

@@ -52,35 +52,56 @@ function normalizeString(str: string): string {
   return lastSpace > 10 ? truncated.substring(0, lastSpace) : truncated;
 }
 
+// Valida dígitos verificadores de CPF (evita confundir celular 11 dígitos sem +55 com CPF)
+function isValidCpfDigits(digits: string): boolean {
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
+  let rev = (sum * 10) % 11;
+  if (rev === 10) rev = 0;
+  if (rev !== Number(digits[9])) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
+  rev = (sum * 10) % 11;
+  if (rev === 10) rev = 0;
+  return rev === Number(digits[10]);
+}
+
 // Detecta o tipo de chave Pix
 export function detectPixKeyType(key: string): 'cpf' | 'cnpj' | 'phone' | 'email' | 'random' | 'invalid' {
-  const cleanKey = key.replace(/\D/g, '');
-  
-  // CPF: 11 dígitos numéricos
-  if (/^\d{11}$/.test(cleanKey)) {
-    return 'cpf';
+  const trimmed = key.trim();
+  const cleanKey = trimmed.replace(/\D/g, '');
+
+  // Telefone explícito com +55 ou formatação típica de celular/telefone: (DD) 9xxxx-xxxx
+  if (/^\+55\d{10,11}$/.test(trimmed.replace(/[\s\-()]/g, '')) || /^\(\d{2}\)\s?\d{4,5}-?\d{4}$/.test(trimmed)) {
+    return 'phone';
   }
-  
+
+  // Email
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return 'email';
+  }
+
+  // Chave aleatória: UUID ou string de 32-36 caracteres
+  if (/^[a-f0-9-]{32,36}$/i.test(trimmed)) {
+    return 'random';
+  }
+
   // CNPJ: 14 dígitos numéricos
   if (/^\d{14}$/.test(cleanKey)) {
     return 'cnpj';
   }
-  
-  // Telefone: +55 + DDD + número (11-13 dígitos)
-  if (/^\+?55\d{10,11}$/.test(key.replace(/[\s\-()]/g, '')) || /^\d{10,11}$/.test(cleanKey)) {
+
+  // CPF válido (11 dígitos com dígitos verificadores válidos)
+  if (/^\d{11}$/.test(cleanKey) && isValidCpfDigits(cleanKey)) {
+    return 'cpf';
+  }
+
+  // Telefone sem +55: 10 ou 11 dígitos (ex.: 84921449796)
+  if (/^\+?55\d{10,11}$/.test(trimmed.replace(/[\s\-()]/g, '')) || /^\d{10,11}$/.test(cleanKey)) {
     return 'phone';
   }
-  
-  // Email
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key)) {
-    return 'email';
-  }
-  
-  // Chave aleatória: UUID ou string de 32-36 caracteres
-  if (/^[a-f0-9-]{32,36}$/i.test(key)) {
-    return 'random';
-  }
-  
+
   return 'invalid';
 }
 
