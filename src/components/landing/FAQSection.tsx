@@ -14,7 +14,7 @@ const FAQ_ITEMS = [
   {
     question: "Como começo a usar?",
     answer:
-      "Você cria sua conta, cadastra sua unidade, o cardápio e as mesas, e já pode operar. O teste é grátis por 14 dias, sem cartão de crédito, e o cadastro inicial é feito por você, direto no sistema.",
+      "Você cria sua conta, cadastra sua unidade, o cardápio e as mesas, e já pode operar. O teste é grátis por 30 dias, sem cartão de crédito, e o cadastro inicial é feito por você, direto no sistema.",
   },
   {
     question: "O pedido pelo QR Code da mesa já está pronto?",

@@ -57,8 +57,21 @@ export function useOrders(filters?: {
   const { selectedUnit } = useUnit();
   const queryClient = useQueryClient();
 
+  const normalizedKey = filters
+    ? {
+        ...filters,
+        date: filters.date ? filters.date.toISOString().slice(0, 10) : undefined,
+        dateRange: filters.dateRange
+          ? {
+              start: filters.dateRange.start.toISOString().slice(0, 10),
+              end: filters.dateRange.end.toISOString().slice(0, 10),
+            }
+          : undefined,
+      }
+    : undefined;
+
   const query = useQuery({
-    queryKey: ["orders", selectedUnit?.id, filters],
+    queryKey: ["orders", selectedUnit?.id, normalizedKey],
     queryFn: async () => {
       if (!selectedUnit?.id) return [];
 

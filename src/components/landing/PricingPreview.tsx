@@ -50,7 +50,7 @@ export function PricingPreview() {
         <div className="text-center max-w-3xl mx-auto mb-16">
           <Badge variant="outline" className="mb-4 px-4 py-1">
             <Sparkles className="w-4 h-4 mr-2" />
-            Teste grátis por 14 dias
+            Teste grátis por 30 dias
           </Badge>
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4">
             Planos por{" "}
@@ -127,10 +127,9 @@ export function PricingPreview() {
 
         {/* Transparency note */}
         <p className="text-center text-sm text-muted-foreground max-w-2xl mx-auto mt-10">
-          Valores vigentes hoje no sistema. Uma nova tabela (R$ 99 / R$ 199 /
-          R$ 399) está em avaliação e <strong>ainda não foi aprovada</strong> —
-          se ela entrar em vigor, esta página será atualizada e os clientes
-          serão avisados antes de qualquer mudança na cobrança.
+          Valores vigentes (Starter R$ 99, Pro R$ 199, Enterprise R$ 399) com{" "}
+          <strong>30 dias grátis</strong> para testar. Pagamento via Pix, Cartão
+          ou Boleto processado com segurança pelo Asaas.
         </p>
 
         {/* Link to Full Pricing */}

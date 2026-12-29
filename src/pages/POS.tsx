@@ -249,8 +249,13 @@ export default function POS() {
   const [choosing,setChoosing]=useState<Product|null>(null);
   const createOrder = useCreateOrder();
 
-  // Today's recent orders for the sidebar panel
-  const todayOrders = useOrders({ date: new Date(), limit: 5 });
+  // Today's recent orders for the sidebar panel (memoized to prevent infinite queryKey loop)
+  const todayDate = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
+  const todayOrders = useOrders({ date: todayDate, limit: 5 });
 
   const [search, setSearch]                       = useState("");
   const [selectedCategory, setSelectedCategory]   = useState<string | null>(null);

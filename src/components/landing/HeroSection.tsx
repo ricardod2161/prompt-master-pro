@@ -7,7 +7,7 @@ import painel from "@/assets/tela-painel.jpg";
 import { DEMO_WHATSAPP_URL } from "@/lib/contact";
 
 const TRUST_ITEMS = [
-  "Teste grátis por 14 dias",
+  "Teste grátis por 30 dias",
   "Sem cartão de crédito",
   "Funciona no navegador — sem instalar nada",
   "Suporte em português",
@@ -49,7 +49,7 @@ export function HeroSection() {
             <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 mb-8 animate-fade-in">
               <Link to="/login" onClick={() => trackPixelEvent("StartTrial", { content_name: "hero_cta" })}>
                 <Button size="lg" className="group h-12 px-8 text-base w-full sm:w-auto">
-                  Testar grátis por 14 dias
+                  Testar grátis por 30 dias
                   <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </Button>
               </Link>

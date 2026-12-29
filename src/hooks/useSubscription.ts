@@ -12,15 +12,25 @@ export function useSubscription() {
   const [isLoading, setIsLoading] = useState(false);
   const { toast } = useToast();
 
-  const createCheckout = useCallback(async (tier: SubscriptionTier, extraUnits = 0): Promise<string | null> => {
+  const createCheckout = useCallback(async (tier: SubscriptionTier, extraUnits = 0, cpfCnpj?: string): Promise<string | null> => {
     setIsLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('asaas-checkout', {
-        body: { tier, extraUnits }
+        body: { tier, extraUnits, cpfCnpj }
       });
 
       if (error) {
-        throw new Error(error.message || 'Erro ao criar assinatura no Asaas');
+        let serverMsg = error.message || 'Erro ao criar assinatura no Asaas';
+        try {
+          const ctx = (error as { context?: Response }).context;
+          if (ctx && typeof ctx.json === 'function') {
+            const errBody = await ctx.json();
+            if (errBody?.error) serverMsg = errBody.error;
+          }
+        } catch {
+          // ignore parse error
+        }
+        throw new Error(serverMsg);
       }
 
       if (data?.error) {
@@ -84,7 +94,7 @@ export function useSubscription() {
     }
   }, [toast]);
 
-  const startCheckout = useCallback(async (tier: SubscriptionTier): Promise<void> => {
+  const startCheckout = useCallback(async (tier: SubscriptionTier, cpfCnpj?: string): Promise<void> => {
     const config = SUBSCRIPTION_TIERS[tier];
     if (!config) {
       toast({
@@ -95,7 +105,7 @@ export function useSubscription() {
       return;
     }
 
-    const url = await createCheckout(tier);
+    const url = await createCheckout(tier, 0, cpfCnpj);
     if (url) {
       window.open(url, '_blank');
     }

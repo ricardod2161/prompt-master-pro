@@ -6,7 +6,7 @@ import { DEMO_WHATSAPP_URL } from "@/lib/contact";
 
 const GUARANTEES = [
   "Sem cartão de crédito",
-  "14 dias grátis",
+  "30 dias grátis",
   "Cancele quando quiser",
   "Suporte em português",
 ];
@@ -30,7 +30,7 @@ export function CTASection() {
           </h2>
 
           <p className="text-lg md:text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
-            Teste grátis por 14 dias com o seu cardápio e as suas mesas — ou peça
+            Teste grátis por 30 dias com o seu cardápio e as suas mesas — ou peça
             uma demonstração e veja o sistema rodando antes de criar a conta.
           </p>
 

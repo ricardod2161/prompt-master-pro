@@ -1,6 +1,17 @@
+import { useState } from "react";
 import { Sparkles, RefreshCw, Shield, HeadphonesIcon, CreditCard, HelpCircle, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSubscription } from "@/hooks/useSubscription";
 import { PricingCard } from "@/components/subscription/PricingCard";
@@ -41,8 +52,29 @@ const faqItems = [
 export default function Pricing() {
   const { subscription, isSubscriptionLoading, checkSubscription } = useAuth();
   const { isLoading, startCheckout, openCustomerPortal } = useSubscription();
+  const [selectedTier, setSelectedTier] = useState<SubscriptionTier | null>(null);
+  const [cpfCnpj, setCpfCnpj] = useState("");
+  const [docError, setDocError] = useState<string | null>(null);
 
   const tiers = Object.entries(SUBSCRIPTION_TIERS) as [SubscriptionTier, typeof SUBSCRIPTION_TIERS[SubscriptionTier]][];
+
+  const handleRequestSubscribe = (tier: SubscriptionTier) => {
+    setDocError(null);
+    setSelectedTier(tier);
+  };
+
+  const handleConfirmSubscribe = async () => {
+    if (!selectedTier) return;
+    const digits = cpfCnpj.replace(/\D/g, "");
+    if (digits.length !== 11 && digits.length !== 14) {
+      setDocError("Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.");
+      return;
+    }
+    setDocError(null);
+    const tierToStart = selectedTier;
+    await startCheckout(tierToStart, digits);
+    setSelectedTier(null);
+  };
 
   return (
     <div className="min-h-full">
@@ -103,7 +135,7 @@ export default function Pricing() {
             config={config}
             currentTier={subscription.tier}
             isLoading={isLoading}
-            onSubscribe={startCheckout}
+            onSubscribe={handleRequestSubscribe}
             onManage={openCustomerPortal}
             index={index}
             isTrialing={subscription.isTrialing}
@@ -194,6 +226,42 @@ export default function Pricing() {
           </Button>
         </a>
       </div>
+
+      {/* CPF/CNPJ Dialog for Asaas Checkout */}
+      <Dialog open={!!selectedTier} onOpenChange={(open) => { if (!open) setSelectedTier(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ativar 30 dias grátis</DialogTitle>
+            <DialogDescription>
+              Informe seu CPF ou CNPJ para gerar sua assinatura segura pelo Asaas (Pix, Cartão ou Boleto). A primeira cobrança vence só daqui a 30 dias.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="asaas-cpf-cnpj">CPF ou CNPJ</Label>
+            <Input
+              id="asaas-cpf-cnpj"
+              name="cpfCnpj"
+              placeholder="000.000.000-00 ou 00.000.000/0001-00"
+              value={cpfCnpj}
+              onChange={(e) => {
+                setCpfCnpj(e.target.value);
+                if (docError) setDocError(null);
+              }}
+              onKeyDown={(e) => { if (e.key === "Enter") void handleConfirmSubscribe(); }}
+              autoFocus
+            />
+            {docError && <p className="text-xs text-destructive">{docError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedTier(null)} disabled={isLoading}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void handleConfirmSubscribe()} disabled={isLoading}>
+              {isLoading ? "Gerando..." : "Continuar para o Asaas"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

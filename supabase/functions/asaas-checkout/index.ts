@@ -23,7 +23,7 @@ function getAsaasBaseUrl(): string {
 
 function addDaysIsoDate(days: number): string {
   const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-  return d.toISOString().slice(0, 10); // YYYY-MM-DD
+  return d.toISOString().slice(0, 10);
 }
 
 serve(async (req) => {
@@ -66,12 +66,33 @@ serve(async (req) => {
 
     const extraUnits = Math.max(0, Math.min(20, Number(body?.extraUnits ?? 0) || 0));
     const totalValue = tierInfo.value + extraUnits * EXTRA_UNIT_PRICE;
-    const cpfCnpj = typeof body?.cpfCnpj === "string" ? body.cpfCnpj.replace(/\D/g, "") : "";
+    let cpfCnpj = typeof body?.cpfCnpj === "string" ? body.cpfCnpj.replace(/\D/g, "") : "";
     const billingType = ["PIX", "CREDIT_CARD", "BOLETO", "UNDEFINED"].includes(String(body?.billingType || "").toUpperCase())
       ? String(body.billingType).toUpperCase()
-      : "UNDEFINED"; // Cliente escolhe Pix, Cartão ou Boleto no checkout Asaas
+      : "UNDEFINED";
 
-    // Verifica se já tem assinatura ativa em owner_plans
+    if (cpfCnpj.length !== 11 && cpfCnpj.length !== 14) {
+      const { data: unitRows } = await admin
+        .from("user_units")
+        .select("units(cnpj)")
+        .eq("user_id", user.id)
+        .limit(5);
+      for (const row of (unitRows ?? []) as Array<{ units?: { cnpj?: string | null } | null }>) {
+        const clean = (row?.units?.cnpj ?? "").replace(/\D/g, "");
+        if (clean.length === 11 || clean.length === 14) {
+          cpfCnpj = clean;
+          break;
+        }
+      }
+    }
+
+    if (cpfCnpj.length !== 11 && cpfCnpj.length !== 14) {
+      return json({
+        error: "Informe seu CPF ou CNPJ válido para continuar com a assinatura.",
+        code: "CPF_CNPJ_REQUIRED",
+      }, 400);
+    }
+
     const { data: existingPlan } = await admin
       .from("owner_plans")
       .select("status, asaas_customer_id, asaas_subscription_id")
@@ -79,19 +100,12 @@ serve(async (req) => {
       .maybeSingle();
 
     if (existingPlan?.status === "active" && existingPlan?.asaas_subscription_id) {
-      return json({
-        error: "Você já possui uma assinatura ativa.",
-        hasActiveSubscription: true,
-      }, 200);
+      return json({ error: "Você já possui uma assinatura ativa.", hasActiveSubscription: true }, 200);
     }
 
     const baseUrl = getAsaasBaseUrl();
-    const asaasHeaders = {
-      access_token: asaasKey,
-      "Content-Type": "application/json",
-    };
+    const asaasHeaders = { access_token: asaasKey, "Content-Type": "application/json" };
 
-    // 1) Busca ou cria cliente no Asaas
     let customerId = existingPlan?.asaas_customer_id ?? null;
     if (!customerId) {
       const searchRes = await fetch(
@@ -104,19 +118,22 @@ serve(async (req) => {
       }
     }
 
-    if (!customerId) {
-      const customerPayload: Record<string, unknown> = {
-        name: (user.user_metadata?.full_name as string) || user.email.split("@")[0],
-        email: user.email,
-        externalReference: user.id,
-      };
-      if (cpfCnpj.length === 11 || cpfCnpj.length === 14) {
-        customerPayload.cpfCnpj = cpfCnpj;
-      }
+    if (customerId) {
+      await fetch(`${baseUrl}/customers/${customerId}`, {
+        method: "PUT",
+        headers: asaasHeaders,
+        body: JSON.stringify({ cpfCnpj }),
+      });
+    } else {
       const createCustRes = await fetch(`${baseUrl}/customers`, {
         method: "POST",
         headers: asaasHeaders,
-        body: JSON.stringify(customerPayload),
+        body: JSON.stringify({
+          name: (user.user_metadata?.full_name as string) || user.email.split("@")[0],
+          email: user.email,
+          cpfCnpj,
+          externalReference: user.id,
+        }),
       });
       const custData = await createCustRes.json();
       if (!createCustRes.ok || !custData?.id) {
@@ -126,11 +143,8 @@ serve(async (req) => {
       customerId = custData.id;
     }
 
-    // 2) Cria assinatura mensal com 30 dias grátis (nextDueDate = hoje + 30 dias)
     const nextDueDate = addDaysIsoDate(TRIAL_DAYS);
-    const description = extraUnits > 0
-      ? `${tierInfo.name} + ${extraUnits} unidade(s) extra`
-      : tierInfo.name;
+    const description = extraUnits > 0 ? `${tierInfo.name} + ${extraUnits} unidade(s) extra` : tierInfo.name;
 
     const subRes = await fetch(`${baseUrl}/subscriptions`, {
       method: "POST",
@@ -151,17 +165,13 @@ serve(async (req) => {
       return json({ error: subData?.errors?.[0]?.description || "Erro ao criar assinatura no Asaas." }, 400);
     }
 
-    // 3) Busca link da primeira cobrança (invoiceUrl) para redirecionar o cliente
     let invoiceUrl: string | null = null;
-    const payRes = await fetch(`${baseUrl}/subscriptions/${subData.id}/payments?limit=1`, {
-      headers: asaasHeaders,
-    });
+    const payRes = await fetch(`${baseUrl}/subscriptions/${subData.id}/payments?limit=1`, { headers: asaasHeaders });
     if (payRes.ok) {
       const payData = await payRes.json();
       invoiceUrl = payData?.data?.[0]?.invoiceUrl ?? null;
     }
 
-    // 4) Grava trial de 30 dias em owner_plans
     const trialEndIso = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
     await admin.from("owner_plans").upsert({
       user_id: user.id,
@@ -175,12 +185,7 @@ serve(async (req) => {
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
 
-    return json({
-      url: invoiceUrl,
-      subscriptionId: subData.id,
-      nextDueDate,
-      trialDays: TRIAL_DAYS,
-    });
+    return json({ url: invoiceUrl, subscriptionId: subData.id, nextDueDate, trialDays: TRIAL_DAYS });
   } catch (e) {
     console.error("[ASAAS-CHECKOUT] error:", e);
     return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
