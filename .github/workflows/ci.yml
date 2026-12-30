@@ -1,4 +1,4 @@
-name: CI — Quality & Security Gate
+name: CI — Quality, Migrations & Security Gate
 
 on:
   push:
@@ -31,3 +31,48 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+  migrations-order:
+    name: Chronological Migrations Order Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify owner_plans baseline precedes all references
+        run: |
+          node -e '
+            const fs = require("fs");
+            const files = fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql")).sort();
+            const createIdx = files.findIndex(f => /CREATE TABLE IF NOT EXISTS public\.owner_plans/i.test(fs.readFileSync("supabase/migrations/" + f, "utf8")));
+            const firstRefIdx = files.findIndex(f => /public\.owner_plans/i.test(fs.readFileSync("supabase/migrations/" + f, "utf8")));
+            if (createIdx === -1 || createIdx > firstRefIdx) {
+              console.error("owner_plans CREATE TABLE must precede first reference", { createIdx, firstRefIdx });
+              process.exit(1);
+            }
+            console.log("OK: owner_plans baseline at index", createIdx, files[createIdx]);
+          '
+
+  security-gate:
+    name: Live QA Security Suite (when QA secrets configured)
+    runs-on: ubuntu-latest
+    if: ${{ secrets.QA_OPERATOR_EMAIL != '' && secrets.QA_OPERATOR_PASSWORD != '' && secrets.QA_STAFF_ACCESS_TOKEN != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run live security suite without skips
+        env:
+          QA_OPERATOR_EMAIL: ${{ secrets.QA_OPERATOR_EMAIL }}
+          QA_OPERATOR_PASSWORD: ${{ secrets.QA_OPERATOR_PASSWORD }}
+          QA_STAFF_ACCESS_TOKEN: ${{ secrets.QA_STAFF_ACCESS_TOKEN }}
+        run: npm run test:security

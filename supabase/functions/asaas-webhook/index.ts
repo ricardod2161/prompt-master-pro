@@ -1,6 +1,30 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const TIER_PRICES: Record<string, number> = { starter: 99, pro: 199 };
+const EXTRA_UNIT_PRICE = 79;
+
+function getAsaasBaseUrl(): string {
+  return (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase() === "production"
+    ? "https://api.asaas.com/v3"
+    : "https://api-sandbox.asaas.com/v3";
+}
+
+function parseStrictRef(ref: unknown) {
+  if (typeof ref !== "string") return null;
+  const m = ref.match(/^([0-9a-f-]{36})\|(starter|pro)\|(\d+)$/i);
+  if (!m) return null;
+  const extraUnits = Number(m[3]);
+  if (!Number.isInteger(extraUnits) || extraUnits < 0 || extraUnits > 20) return null;
+  const tier = m[2].toLowerCase();
+  return {
+    userId: m[1].toLowerCase(),
+    tier,
+    extraUnits,
+    expectedValue: TIER_PRICES[tier] + extraUnits * EXTRA_UNIT_PRICE,
+  };
+}
+
 function computeNextPeriodEnd(payment: any, subscription: any): string | null {
   const rawNextDue = subscription?.nextDueDate;
   if (typeof rawNextDue === "string" && /^\d{4}-\d{2}-\d{2}/.test(rawNextDue)) {
@@ -18,13 +42,12 @@ function computeNextPeriodEnd(payment: any, subscription: any): string | null {
 }
 
 serve(async (req) => {
-  if (req.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Método não permitido" }), { status: 405 });
-  }
+  if (req.method !== "POST") return new Response(JSON.stringify({ error: "Método não permitido" }), { status: 405 });
 
   const expectedToken = Deno.env.get("ASAAS_WEBHOOK_TOKEN");
-  if (!expectedToken) {
-    console.error("[ASAAS-WEBHOOK] Missing ASAAS_WEBHOOK_TOKEN");
+  const asaasKey = Deno.env.get("ASAAS_API_KEY");
+  if (!expectedToken || !asaasKey) {
+    console.error("[ASAAS-WEBHOOK] Missing ASAAS_WEBHOOK_TOKEN or ASAAS_API_KEY");
     return new Response(JSON.stringify({ error: "Webhook not configured" }), { status: 503 });
   }
 
@@ -34,69 +57,78 @@ serve(async (req) => {
     return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
   }
 
-  const admin = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const baseUrl = getAsaasBaseUrl();
+  const asaasHeaders = { access_token: asaasKey, "Content-Type": "application/json" };
 
   try {
     const payload = await req.json();
     const eventType: string = typeof payload?.event === "string" ? payload.event.trim() : "";
-    if (!eventType) {
-      return new Response(JSON.stringify({ error: "Invalid event type" }), { status: 400 });
-    }
+    if (!eventType) return new Response(JSON.stringify({ error: "Invalid event type" }), { status: 400 });
 
     const payment = payload?.payment ?? null;
     const subscription = payload?.subscription ?? null;
     const eventId: string = payload?.id || `${eventType}:${payment?.id || subscription?.id || "unknown"}`;
 
-    const asaasEnv = (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase();
-    const invoiceUrl: string = String(payment?.invoiceUrl ?? "");
-    if (invoiceUrl) {
-      const isSandboxUrl = invoiceUrl.includes("sandbox.asaas.com");
-      if (asaasEnv === "sandbox" && !isSandboxUrl && invoiceUrl.includes("asaas.com")) {
-        console.error("[ASAAS-WEBHOOK] Environment mismatch: production URL in sandbox mode");
-        return new Response(JSON.stringify({ error: "Environment mismatch" }), { status: 400 });
-      }
-      if (asaasEnv === "production" && isSandboxUrl) {
-        console.error("[ASAAS-WEBHOOK] Environment mismatch: sandbox URL in production mode");
-        return new Response(JSON.stringify({ error: "Environment mismatch" }), { status: 400 });
-      }
-    }
-
     const subscriptionId: string | null = payment?.subscription ?? subscription?.id ?? null;
-    const customerId: string | null = payment?.customer ?? subscription?.customer ?? null;
-    const extRef: string = payment?.externalReference ?? subscription?.externalReference ?? "";
+    const payloadCustomerId: string | null = payment?.customer ?? subscription?.customer ?? null;
 
-    if (!subscriptionId && !customerId) {
-      return new Response(JSON.stringify({ error: "Missing subscription or customer identifier" }), { status: 400 });
+    if (!subscriptionId) {
+      return new Response(JSON.stringify({ error: "Missing authoritative subscription identifier" }), { status: 400 });
     }
 
-    if (payment?.value !== undefined && payment?.value !== null) {
-      const numVal = Number(payment.value);
-      if (!Number.isFinite(numVal) || numVal < 0) {
-        return new Response(JSON.stringify({ error: "Invalid payment value" }), { status: 400 });
+    // Verificação autoritativa na API do Asaas no ambiente configurado (Sandbox ou Produção)
+    const subRes = await fetch(`${baseUrl}/subscriptions/${encodeURIComponent(subscriptionId)}`, { headers: asaasHeaders });
+    if (!subRes.ok) {
+      console.error("[ASAAS-WEBHOOK] Authoritative subscription lookup failed:", subRes.status, subscriptionId);
+      return new Response(JSON.stringify({ error: "Authoritative subscription verification failed" }), { status: 400 });
+    }
+    const authSub = await subRes.json().catch(() => null);
+    if (!authSub || authSub.id !== subscriptionId || String(authSub.cycle || "").toUpperCase() !== "MONTHLY") {
+      return new Response(JSON.stringify({ error: "Invalid authoritative subscription object or cycle" }), { status: 400 });
+    }
+    if (payloadCustomerId && authSub.customer && payloadCustomerId !== authSub.customer) {
+      return new Response(JSON.stringify({ error: "Customer mismatch with authoritative subscription" }), { status: 400 });
+    }
+
+    const parsedRef = parseStrictRef(authSub.externalReference);
+    if (!parsedRef) {
+      return new Response(JSON.stringify({ error: "Invalid or missing externalReference on authoritative subscription" }), { status: 400 });
+    }
+    if (Math.abs(Number(authSub.value) - parsedRef.expectedValue) > 0.01) {
+      return new Response(JSON.stringify({ error: "Subscription value mismatch", code: "VALUE_MISMATCH" }), { status: 400 });
+    }
+
+    let authPayment: any = null;
+    if (eventType === "PAYMENT_CONFIRMED" || eventType === "PAYMENT_RECEIVED") {
+      if (!payment?.id) {
+        return new Response(JSON.stringify({ error: "Missing payment id for confirmation event" }), { status: 400 });
       }
-    }
-
-    let userId: string | null = null;
-    let tierFromRef: string | null = null;
-    let extraFromRef: number | null = null;
-
-    if (extRef && extRef.includes("|")) {
-      const [u, t, ex] = extRef.split("|");
-      if (u && /^[0-9a-f-]{36}$/i.test(u)) userId = u;
-      // Enterprise permanece bloqueado comercialmente
-      if (t && ["starter", "pro"].includes(t.toLowerCase())) tierFromRef = t.toLowerCase();
-      extraFromRef = Math.max(0, Math.min(20, Number(ex) || 0));
+      const payRes = await fetch(`${baseUrl}/payments/${encodeURIComponent(payment.id)}`, { headers: asaasHeaders });
+      if (!payRes.ok) {
+        return new Response(JSON.stringify({ error: "Authoritative payment verification failed" }), { status: 400 });
+      }
+      authPayment = await payRes.json().catch(() => null);
+      const payVal = Number(authPayment?.value ?? 0);
+      const payStatus = String(authPayment?.status || "").toUpperCase();
+      if (
+        !authPayment ||
+        authPayment.subscription !== subscriptionId ||
+        authPayment.customer !== authSub.customer ||
+        !["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(payStatus) ||
+        !Number.isFinite(payVal) ||
+        payVal <= 0 ||
+        Math.abs(payVal - parsedRef.expectedValue) > 0.01
+      ) {
+        return new Response(JSON.stringify({ error: "Authoritative payment validation failed", code: "VALUE_OR_STATUS_MISMATCH" }), { status: 400 });
+      }
     }
 
     let nextStatus: string | null = null;
     let nextPeriodEnd: string | null = null;
-
     if (eventType === "PAYMENT_CONFIRMED" || eventType === "PAYMENT_RECEIVED") {
       nextStatus = "active";
-      nextPeriodEnd = computeNextPeriodEnd(payment, subscription);
+      nextPeriodEnd = computeNextPeriodEnd(authPayment ?? payment, authSub);
     } else if (eventType === "PAYMENT_OVERDUE") {
       nextStatus = "past_due";
     } else if (
@@ -107,7 +139,7 @@ serve(async (req) => {
       nextStatus = "canceled";
     }
 
-    const eventAtRaw = payload?.dateCreated || payment?.confirmedDate || payment?.dateCreated || null;
+    const eventAtRaw = payload?.dateCreated || authPayment?.confirmedDate || payment?.confirmedDate || payment?.dateCreated || null;
     const eventAt = eventAtRaw && !Number.isNaN(Date.parse(eventAtRaw))
       ? new Date(eventAtRaw).toISOString()
       : new Date().toISOString();
@@ -117,10 +149,10 @@ serve(async (req) => {
       _event_type: eventType,
       _payment_id: payment?.id ?? null,
       _subscription_id: subscriptionId,
-      _customer_id: customerId,
-      _user_id: userId,
-      _tier: tierFromRef,
-      _extra_units: extraFromRef,
+      _customer_id: authSub.customer ?? payloadCustomerId,
+      _user_id: parsedRef.userId,
+      _tier: parsedRef.tier,
+      _extra_units: parsedRef.extraUnits,
       _next_status: nextStatus,
       _next_period_end: nextPeriodEnd,
       _event_at: eventAt,

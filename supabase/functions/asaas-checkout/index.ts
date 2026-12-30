@@ -245,30 +245,88 @@ serve(async (req) => {
         }, 503);
       }
 
-      const activeSub = reconData.data.find(
-        (s: any) =>
-          s?.status === "ACTIVE" &&
-          typeof s?.id === "string" &&
-          s?.customer === customerId &&
-          (!s?.externalReference || String(s.externalReference).startsWith(`${user.id}|`)),
-      );
-      if (activeSub) {
-        const refParts = typeof activeSub.externalReference === "string" ? activeSub.externalReference.split("|") : [];
-        const reconTier = refParts[1] && TIER_PRICES[refParts[1]] ? refParts[1] : tier;
-        const reconExtra = refParts[2] !== undefined ? Math.max(0, Math.min(20, Number(refParts[2]) || 0)) : extraUnits;
-        const reconEnd = activeSub.nextDueDate
-          ? new Date(`${String(activeSub.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
+      if (reconData.hasMore === true) {
+        return json({
+          error: "Existem múltiplas assinaturas ativas pendentes de conciliação no Asaas. Contate o suporte antes de contratar novamente.",
+          code: "RECONCILIATION_PAGINATED_AMBIGUOUS",
+        }, 409);
+      }
+
+      const activeSubs = reconData.data.filter((s: any) => s?.status === "ACTIVE" && typeof s?.id === "string");
+      if (activeSubs.length > 0) {
+        const parseStrictRef = (ref: unknown) => {
+          if (typeof ref !== "string") return null;
+          const m = ref.match(/^([0-9a-f-]{36})\|(starter|pro)\|(\d+)$/i);
+          if (!m) return null;
+          const refExtra = Number(m[3]);
+          if (!Number.isInteger(refExtra) || refExtra < 0 || refExtra > 20) return null;
+          return { refUserId: m[1].toLowerCase(), refTier: m[2].toLowerCase(), refExtra };
+        };
+
+        const validMatch = activeSubs.find((s: any) => {
+          const parsed = parseStrictRef(s.externalReference);
+          if (!parsed || parsed.refUserId !== user.id.toLowerCase()) return false;
+          if (s.customer !== customerId || String(s.cycle || "").toUpperCase() !== "MONTHLY") return false;
+          const expectedVal = TIER_PRICES[parsed.refTier].value + parsed.refExtra * EXTRA_UNIT_PRICE;
+          return Math.abs(Number(s.value) - expectedVal) <= 0.01;
+        });
+
+        // Se existir qualquer assinatura ACTIVE não identificada/ambígua ou mais de 1 ativa, BLOQUEIA (nunca duplica)
+        if (!validMatch || activeSubs.length > 1) {
+          console.error("[ASAAS-CHECKOUT] Ambiguous ACTIVE subscriptions:", {
+            count: activeSubs.length,
+            customerId,
+            userId: user.id,
+          });
+          return json({
+            error: "Detectamos uma assinatura ativa no Asaas que exige conciliação manual. Não foi criada nova cobrança.",
+            code: "RECONCILIATION_AMBIGUOUS_SUBSCRIPTION",
+          }, 409);
+        }
+
+        const parsedRef = parseStrictRef(validMatch.externalReference)!;
+        let pRes: Response;
+        try {
+          pRes = await fetch(`${baseUrl}/subscriptions/${validMatch.id}/payments?limit=5`, { headers: asaasHeaders });
+        } catch {
+          return json({
+            error: "Não foi possível conciliar os pagamentos da assinatura existente no Asaas.",
+            code: "RECONCILIATION_PAYMENTS_FAILED",
+          }, 503);
+        }
+        if (!pRes.ok) {
+          return json({
+            error: "Não foi possível validar o histórico de pagamentos no Asaas.",
+            code: "RECONCILIATION_PAYMENTS_FAILED",
+          }, 503);
+        }
+        const pData = await pRes.json().catch(() => null);
+        if (!pData || !Array.isArray(pData.data)) {
+          return json({
+            error: "Resposta inválida ao consultar pagamentos da assinatura existente.",
+            code: "RECONCILIATION_PAYMENTS_FAILED",
+          }, 503);
+        }
+
+        const payments = pData.data as Array<{ status?: string; invoiceUrl?: string | null }>;
+        const hasConfirmed = payments.some((p) => ["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(String(p.status || "").toUpperCase()));
+        const hasOverdue = payments.some((p) => String(p.status || "").toUpperCase() === "OVERDUE");
+        const reconciledStatus = hasConfirmed ? "active" : hasOverdue ? "past_due" : "trialing";
+        const reconInvoiceUrl = payments[0]?.invoiceUrl ?? null;
+
+        const reconEnd = validMatch.nextDueDate
+          ? new Date(`${String(validMatch.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
           : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
         const { error: reconUpsertErr } = await admin.from("owner_plans").upsert({
           user_id: user.id,
-          tier: reconTier,
-          status: "trialing",
+          tier: parsedRef.refTier,
+          status: reconciledStatus,
           cancel_at_period_end: false,
-          extra_units: reconExtra,
+          extra_units: parsedRef.refExtra,
           billing_provider: "asaas",
           asaas_customer_id: customerId,
-          asaas_subscription_id: activeSub.id,
+          asaas_subscription_id: validMatch.id,
           current_period_end: reconEnd,
           updated_at: new Date().toISOString(),
         }, { onConflict: "user_id" });
@@ -281,16 +339,11 @@ serve(async (req) => {
           }, 500);
         }
 
-        let reconInvoiceUrl: string | null = null;
-        const pRes = await fetch(`${baseUrl}/subscriptions/${activeSub.id}/payments?limit=1`, { headers: asaasHeaders });
-        if (pRes.ok) {
-          const pData = await pRes.json().catch(() => null);
-          reconInvoiceUrl = pData?.data?.[0]?.invoiceUrl ?? null;
-        }
         return json({
           url: reconInvoiceUrl,
-          subscriptionId: activeSub.id,
-          nextDueDate: activeSub.nextDueDate ?? null,
+          subscriptionId: validMatch.id,
+          status: reconciledStatus,
+          nextDueDate: validMatch.nextDueDate ?? null,
           trialDays: TRIAL_DAYS,
           reconciled: true,
         }, 200);
