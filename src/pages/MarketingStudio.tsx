@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
 import { useUnit } from "@/contexts/UnitContext";
-import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -18,16 +17,17 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
-  Megaphone, Tag, UtensilsCrossed, PartyPopper, Truck, CalendarHeart, Star,
+  Tag, UtensilsCrossed, PartyPopper, Truck, CalendarHeart, Star,
   Square, RectangleHorizontal, Smartphone,
   Palette, Leaf, Crown, Sparkles, Monitor,
-  Loader2, Download, Trash2, ImageIcon, Wand2, Coins, ShoppingCart, Zap
+  Loader2, Download, Trash2, ImageIcon, Wand2, Coins, Zap, AlertCircle, RefreshCw, Info
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { campaignTemplates } from "@/components/marketing/campaignTemplates";
 import { PromptPreviewCard } from "@/components/marketing/PromptPreviewCard";
 import { ExampleChips } from "@/components/marketing/ExampleChips";
 import { useMarketingCredits } from "@/hooks/useMarketingCredits";
+import { formatMarketingModelLabel, parseMarketingFunctionError } from "@/lib/marketing-errors";
 
 const campaignTypes = [
   { id: "promotion", label: "Promoção", icon: Tag, color: "text-red-500" },
@@ -40,9 +40,9 @@ const campaignTypes = [
 ];
 
 const formats = [
-  { id: "feed", label: "Feed (1080×1080)", icon: Square, desc: "Post quadrado" },
-  { id: "cover", label: "Capa (1200×630)", icon: RectangleHorizontal, desc: "Facebook Cover" },
-  { id: "story", label: "Story (1080×1920)", icon: Smartphone, desc: "Stories" },
+  { id: "feed", label: "Feed (1024×1024)", icon: Square, desc: "Post quadrado 1:1" },
+  { id: "cover", label: "Capa (1536×1024)", icon: RectangleHorizontal, desc: "Paisagem 3:2" },
+  { id: "story", label: "Story (1024×1536)", icon: Smartphone, desc: "Vertical 2:3" },
 ];
 
 const styles = [
@@ -71,8 +71,8 @@ const campaignMap: Record<string, string> = {
 
 const formatMap: Record<string, string> = {
   feed: "square 1:1 aspect ratio optimized for social media feed",
-  cover: "wide 1200x630 landscape format for Facebook cover or link preview",
-  story: "tall 9:16 portrait format for Instagram/Facebook stories",
+  cover: "wide 3:2 landscape format for Facebook cover or link preview",
+  story: "tall 2:3 vertical format for Instagram/Facebook stories",
 };
 
 function buildPromptPreview(
@@ -116,10 +116,15 @@ const CREDIT_PACKAGES = [
 
 export default function MarketingStudio() {
   const { selectedUnit } = useUnit();
-  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { credits, isLoading: creditsLoading, invalidate: invalidateCredits } = useMarketingCredits();
+  const {
+    credits,
+    isLoading: creditsLoading,
+    isError: creditsError,
+    refetch: refetchCredits,
+    invalidate: invalidateCredits,
+  } = useMarketingCredits();
 
   const [campaignType, setCampaignType] = useState("");
   const [format, setFormat] = useState("feed");
@@ -128,33 +133,20 @@ export default function MarketingStudio() {
   const [description, setDescription] = useState("");
   const [generating, setGenerating] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [lastUsedModel, setLastUsedModel] = useState<string | null>(null);
+  const [lastErrorMessage, setLastErrorMessage] = useState<string | null>(null);
   const [selectedTemplateIndex, setSelectedTemplateIndex] = useState<number | null>(null);
   const [customPrompt, setCustomPrompt] = useState("");
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
-  const [purchasingPackage, setPurchasingPackage] = useState<string | null>(null);
 
-  // Handle credit purchase callback - validate via server-side Stripe session
+  // Limpa parâmetro legado session_id sem acionar rota Stripe desativada
   useEffect(() => {
     const sessionId = searchParams.get("session_id");
-    if (sessionId && selectedUnit?.id) {
-      supabase.functions.invoke("confirm-credit-purchase", {
-        body: { sessionId },
-      }).then(({ data, error }) => {
-        if (error) {
-          console.error("Credit confirmation error:", error);
-          toast.error("Erro ao confirmar compra de créditos");
-        } else if (data?.credits) {
-          invalidateCredits();
-          if (!data.alreadyProcessed) {
-            toast.success(`${data.credits} créditos adicionados com sucesso!`);
-          }
-        }
-      });
-      // Clean URL
+    if (sessionId) {
       searchParams.delete("session_id");
       setSearchParams(searchParams, { replace: true });
     }
-  }, [searchParams, selectedUnit?.id]);
+  }, [searchParams, setSearchParams]);
 
   const currentTemplates = campaignType ? (campaignTemplates[campaignType] || []) : [];
 
@@ -206,8 +198,13 @@ export default function MarketingStudio() {
   });
 
   const handleGenerate = async () => {
-    if (!selectedUnit?.id || !campaignType || !title) {
+    if (!selectedUnit?.id || !campaignType || !title.trim()) {
       toast.error("Preencha o tipo de campanha e o título");
+      return;
+    }
+
+    if (creditsError || !credits) {
+      toast.error("Não foi possível consultar seu saldo de créditos. Atualize e tente novamente.");
       return;
     }
 
@@ -218,32 +215,58 @@ export default function MarketingStudio() {
 
     setGenerating(true);
     setPreviewUrl(null);
+    setLastErrorMessage(null);
+
+    const requestId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `mkt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     try {
       const { data, error } = await supabase.functions.invoke("generate-marketing-image", {
         body: {
           unitId: selectedUnit.id,
-          campaignType, title, description, format, style,
+          campaignType,
+          title: title.trim(),
+          description: description.trim(),
+          format,
+          style,
           restaurantName: selectedUnit.name,
-          customPrompt: customPrompt || undefined,
+          customPrompt: customPrompt.trim() || undefined,
           promptHint: selectedTemplateIndex !== null ? currentTemplates[selectedTemplateIndex]?.promptHint : undefined,
+          requestId,
         },
       });
 
-      if (error) throw error;
-      if (data?.code === "NO_CREDITS") {
-        setPurchaseModalOpen(true);
+      if (error || data?.error) {
+        const parsed = await parseMarketingFunctionError(error, data as Record<string, unknown> | null);
+        setLastErrorMessage(parsed.message);
+        if (parsed.openPurchaseModal) {
+          setPurchaseModalOpen(true);
+        }
+        toast.error(parsed.message);
+        invalidateCredits();
         return;
       }
-      if (data?.error) throw new Error(data.error);
+
+      if (!data?.imageUrl) {
+        const fallbackMsg = "Não foi possível obter a URL da imagem gerada. Tente novamente.";
+        setLastErrorMessage(fallbackMsg);
+        toast.error(fallbackMsg);
+        invalidateCredits();
+        return;
+      }
 
       setPreviewUrl(data.imageUrl);
+      setLastUsedModel(typeof data.model === "string" ? data.model : null);
       invalidateCredits();
       await queryClient.refetchQueries({ queryKey: ["marketing-images", selectedUnit?.id] });
       toast.success("Imagem gerada com sucesso!");
-    } catch (e: any) {
-      console.error(e);
-      toast.error(e.message || "Erro ao gerar imagem");
+    } catch (e: unknown) {
+      const parsed = await parseMarketingFunctionError(e, null);
+      setLastErrorMessage(parsed.message);
+      toast.error(parsed.message);
+      invalidateCredits();
     } finally {
       setGenerating(false);
     }
@@ -259,27 +282,9 @@ export default function MarketingStudio() {
     }
   };
 
-  const handlePurchase = async (packageId: string) => {
-    if (!selectedUnit?.id) return;
-    setPurchasingPackage(packageId);
-    try {
-      const { data, error } = await supabase.functions.invoke("purchase-credits", {
-        body: { packageId, unitId: selectedUnit.id },
-      });
-      if (error) throw error;
-      if (data?.url) {
-        window.open(data.url, "_blank");
-      }
-    } catch (e: any) {
-      toast.error(e.message || "Erro ao iniciar compra");
-    } finally {
-      setPurchasingPackage(null);
-    }
-  };
-
-  const creditPercent = credits.available > 0
-    ? Math.round((credits.available / (credits.total_credits + credits.bonus_credits || 3)) * 100)
-    : 0;
+  const totalPool = credits ? credits.total_credits + credits.bonus_credits : 0;
+  const creditPercent =
+    credits && totalPool > 0 ? Math.min(100, Math.round((credits.available / totalPool) * 100)) : 0;
 
   return (
     <div className="space-y-6">
@@ -287,23 +292,41 @@ export default function MarketingStudio() {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <PageHeader
           title="Marketing Studio"
-          description="Gere imagens profissionais para suas campanhas no Facebook com IA"
+          description="Gere imagens profissionais para suas campanhas nas redes sociais com IA"
         />
         {/* Credits Badge */}
         <Card className="px-4 py-3 flex items-center gap-3 border-primary/20">
-          <Coins className="w-5 h-5 text-primary" />
-          <div className="min-w-[120px]">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-medium text-muted-foreground">Créditos</span>
-              <span className="text-sm font-bold">
-                {creditsLoading ? "..." : credits.available}
-              </span>
+          <Coins className="w-5 h-5 text-primary shrink-0" />
+          <div className="min-w-[140px]">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-xs font-medium text-muted-foreground">Saldo da unidade</span>
+              {creditsLoading ? (
+                <span className="text-xs text-muted-foreground">Carregando...</span>
+              ) : creditsError ? (
+                <button
+                  type="button"
+                  onClick={() => refetchCredits()}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-destructive hover:underline"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Recarregar
+                </button>
+              ) : (
+                <span className="text-sm font-bold">
+                  {credits ? `${credits.available} crédito${credits.available !== 1 ? "s" : ""}` : "—"}
+                </span>
+              )}
             </div>
             <Progress value={creditPercent} className="h-1.5" />
           </div>
-          <Button size="sm" variant="default" onClick={() => setPurchaseModalOpen(true)}>
-            <ShoppingCart className="w-3.5 h-3.5 mr-1" />
-            Comprar
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setPurchaseModalOpen(true)}
+          >
+            <Info className="w-3.5 h-3.5 mr-1" />
+            Pacotes
           </Button>
         </Card>
       </div>
@@ -321,6 +344,7 @@ export default function MarketingStudio() {
                 {campaignTypes.map((ct) => (
                   <button
                     key={ct.id}
+                    type="button"
                     onClick={() => handleCampaignSelect(ct.id)}
                     className={cn(
                       "flex flex-col items-center gap-2 p-4 rounded-lg border-2 transition-all",
@@ -352,16 +376,18 @@ export default function MarketingStudio() {
                 />
               )}
               <div>
-                <Label>Título da Campanha *</Label>
+                <Label htmlFor="marketing-title">Título da Campanha *</Label>
                 <Input
+                  id="marketing-title"
                   placeholder='Ex: "Feijoada Completa - R$29,90"'
                   value={title}
                   onChange={(e) => { setTitle(e.target.value); setSelectedTemplateIndex(null); }}
                 />
               </div>
               <div>
-                <Label>Descrição / Detalhes</Label>
+                <Label htmlFor="marketing-description">Descrição / Detalhes</Label>
                 <Textarea
+                  id="marketing-description"
                   placeholder='Ex: "Todos os sábados, das 11h às 15h."'
                   value={description}
                   onChange={(e) => { setDescription(e.target.value); setSelectedTemplateIndex(null); }}
@@ -381,6 +407,7 @@ export default function MarketingStudio() {
                 {formats.map((f) => (
                   <button
                     key={f.id}
+                    type="button"
                     onClick={() => setFormat(f.id)}
                     className={cn(
                       "flex items-center gap-3 w-full p-3 rounded-lg border transition-all text-left",
@@ -389,7 +416,7 @@ export default function MarketingStudio() {
                         : "border-border hover:border-primary/50"
                     )}
                   >
-                    <f.icon className="w-5 h-5 text-muted-foreground" />
+                    <f.icon className="w-5 h-5 text-muted-foreground shrink-0" />
                     <div>
                       <p className="text-sm font-medium">{f.label}</p>
                       <p className="text-xs text-muted-foreground">{f.desc}</p>
@@ -407,6 +434,7 @@ export default function MarketingStudio() {
                 {styles.map((s) => (
                   <button
                     key={s.id}
+                    type="button"
                     onClick={() => setStyle(s.id)}
                     className={cn(
                       "flex items-center gap-3 w-full p-3 rounded-lg border transition-all text-left",
@@ -415,7 +443,7 @@ export default function MarketingStudio() {
                         : "border-border hover:border-primary/50"
                     )}
                   >
-                    <s.icon className="w-5 h-5 text-muted-foreground" />
+                    <s.icon className="w-5 h-5 text-muted-foreground shrink-0" />
                     <div>
                       <p className="text-sm font-medium">{s.label}</p>
                       <p className="text-xs text-muted-foreground">{s.desc}</p>
@@ -432,41 +460,66 @@ export default function MarketingStudio() {
               prompt={promptPreview}
               customPrompt={customPrompt}
               onCustomPromptChange={setCustomPrompt}
+              modelUsed={lastUsedModel}
             />
           )}
 
+          {lastErrorMessage && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{lastErrorMessage}</span>
+            </div>
+          )}
+
           {/* Generate Button */}
-          <Button
-            size="lg"
-            className="w-full"
-            onClick={handleGenerate}
-            disabled={generating || !campaignType || !title}
-          >
-            {generating ? (
-              <>
-                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                Gerando imagem...
-              </>
-            ) : credits.available <= 0 ? (
-              <>
-                <ShoppingCart className="w-5 h-5 mr-2" />
-                Comprar Créditos para Gerar
-              </>
-            ) : (
-              <>
-                <Wand2 className="w-5 h-5 mr-2" />
-                Gerar Imagem ({credits.available} crédito{credits.available !== 1 ? "s" : ""})
-              </>
+          <div className="space-y-1.5">
+            <Button
+              type="button"
+              size="lg"
+              className="w-full"
+              onClick={handleGenerate}
+              disabled={generating || creditsLoading || creditsError || !credits || !campaignType || !title.trim()}
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                  Gerando imagem...
+                </>
+              ) : credits && credits.available <= 0 ? (
+                <>
+                  <Coins className="w-5 h-5 mr-2" />
+                  Sem créditos disponíveis
+                </>
+              ) : (
+                <>
+                  <Wand2 className="w-5 h-5 mr-2" />
+                  Gerar Imagem · Custo: 1 crédito
+                </>
+              )}
+            </Button>
+            {credits && !creditsError && (
+              <p className="text-xs text-muted-foreground text-center">
+                Saldo disponível na unidade: <strong className="text-foreground">{credits.available}</strong> crédito{credits.available !== 1 ? "s" : ""} (renovação mensal gratuita de 3 créditos).
+              </p>
             )}
-          </Button>
+          </div>
         </div>
 
         {/* Right: Preview & Gallery */}
         <div className="space-y-6">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Preview</CardTitle>
-              <CardDescription>Resultado da imagem gerada</CardDescription>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">Preview</CardTitle>
+                  <CardDescription>Resultado da imagem gerada</CardDescription>
+                </div>
+                {lastUsedModel && (
+                  <Badge variant="outline" className="text-[10px] shrink-0">
+                    {formatMarketingModelLabel(lastUsedModel)}
+                  </Badge>
+                )}
+              </div>
             </CardHeader>
             <CardContent>
               {generating ? (
@@ -474,14 +527,14 @@ export default function MarketingStudio() {
                   <Loader2 className="w-10 h-10 animate-spin text-primary" />
                   <p className="text-sm text-muted-foreground text-center">
                     Gerando sua imagem profissional...<br />
-                    Isso pode levar 10-20 segundos.
+                    Isso pode levar 10–30 segundos.
                   </p>
                 </div>
               ) : previewUrl ? (
                 <div className="space-y-3">
                   <img src={previewUrl} alt="Imagem de marketing gerada" className="w-full rounded-lg border shadow-sm" />
                   <a href={previewUrl} download target="_blank" rel="noopener noreferrer">
-                    <Button variant="outline" className="w-full">
+                    <Button type="button" variant="outline" className="w-full">
                       <Download className="w-4 h-4 mr-2" />
                       Baixar Imagem
                     </Button>
@@ -515,7 +568,7 @@ export default function MarketingStudio() {
                     <div key={img.id} className="group relative">
                       <img
                         src={img.image_url}
-                        alt={img.title || "Marketing image"}
+                        alt={img.title || "Imagem de marketing"}
                         className="aspect-square object-cover rounded-lg border cursor-pointer hover:opacity-90 transition-opacity"
                         onClick={() => setPreviewUrl(img.image_url)}
                       />
@@ -525,8 +578,10 @@ export default function MarketingStudio() {
                         </Badge>
                       </div>
                       <button
+                        type="button"
                         onClick={() => handleDelete(img.id)}
-                        className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity bg-destructive/90 text-destructive-foreground rounded-full p-1"
+                        aria-label={`Excluir imagem ${img.title || ""}`}
+                        className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity bg-destructive/90 text-destructive-foreground rounded-full p-1"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -543,29 +598,26 @@ export default function MarketingStudio() {
         </div>
       </div>
 
-      {/* Purchase Credits Modal */}
+      {/* Purchase Credits Modal (honestly informs unavailability without Stripe) */}
       <Dialog open={purchaseModalOpen} onOpenChange={setPurchaseModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Coins className="w-5 h-5 text-primary" />
-              Comprar Créditos
+              Pacotes de Créditos
             </DialogTitle>
             <DialogDescription>
-              A compra avulsa de pacotes de créditos estará disponível em breve. Você continua com seus créditos gratuitos renovados mensalmente.
+              A compra avulsa de pacotes de créditos estará disponível em breve. Você continua com 3 créditos gratuitos renovados mensalmente.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 pt-2">
             {CREDIT_PACKAGES.map((pkg) => (
-              <button
+              <div
                 key={pkg.id}
-                type="button"
-                disabled
+                aria-disabled="true"
                 className={cn(
-                  "w-full flex items-center justify-between p-4 rounded-lg border-2 transition-all text-left opacity-60 cursor-not-allowed",
-                  pkg.popular
-                    ? "border-primary/40 bg-primary/5"
-                    : "border-border"
+                  "w-full flex items-center justify-between p-4 rounded-lg border-2 text-left opacity-60",
+                  pkg.popular ? "border-primary/40 bg-primary/5" : "border-border"
                 )}
               >
                 <div className="flex items-center gap-3">
@@ -586,11 +638,11 @@ export default function MarketingStudio() {
                 <div className="text-right">
                   <span className="font-bold text-lg">{pkg.price}</span>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
           <p className="text-xs text-muted-foreground text-center pt-2">
-            Compra avulsa temporariamente indisponível enquanto concluímos a integração de pacotes no Asaas.
+            Compra avulsa indisponível no momento enquanto concluímos a integração de pacotes no Asaas.
           </p>
         </DialogContent>
       </Dialog>

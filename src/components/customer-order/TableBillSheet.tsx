@@ -450,6 +450,7 @@ export const TableBillSheet = memo(function TableBillSheet({
           orders={orders}
           billTotal={billTotal}
           tableToken={tableToken}
+          staffTableId={staffTableId}
           unitId={unitId}
           tableNumber={tableNumber}
           onBillFullyPaid={() => {

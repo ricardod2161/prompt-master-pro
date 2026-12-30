@@ -43,9 +43,13 @@ serve(async (req) => {
         INVALID_TABLE_TOKEN: ["Token de mesa inválido", 401],
         RATE_LIMITED: ["Muitos pagamentos recentes. Aguarde.", 429],
         INVALID_AMOUNT: ["Valor inválido", 400],
-        INVALID_PHONE: ["Telefone inválido", 400],
+        INVALID_PHONE: ["Telefone inválido (informe DDD + número ou deixe em branco)", 400],
         NO_OPEN_BILL: ["Não há conta aberta para esta mesa", 400],
         AMOUNT_EXCEEDS_BALANCE: ["Valor excede o saldo restante da conta", 400],
+        UNIT_PIX_NOT_CONFIGURED: ["Pix direto não configurado nesta unidade. Pague no caixa ou balcão.", 400],
+        ORDER_ALREADY_PAID: ["Um ou mais pedidos selecionados já possuem pagamento registrado.", 409],
+        INVALID_SELECTED_ORDERS: ["Pedidos selecionados inválidos para esta conta.", 400],
+        AMOUNT_MISMATCH: ["Valor não corresponde aos pedidos selecionados.", 400],
       };
       for (const key of Object.keys(map)) {
         if (msg.includes(key)) return json({ error: map[key][0] }, map[key][1]);

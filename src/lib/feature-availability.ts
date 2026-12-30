@@ -14,6 +14,8 @@ export const FEATURE_AVAILABILITY = {
   marketingAi: true,
   /** Plano Enterprise comercializável (consenso da equipe: ainda não). */
   enterprisePlan: false,
-  /** Pagamento online de mesa (Stripe). Decisão Ricardo 26/12/2026: desativado até existir repasse por restaurante (Split/Connect). Cliente paga no caixa/balcão. */
+  /** Pagamento online de mesa (Stripe legado). Decisão Ricardo 26/12/2026: desativado até existir repasse por restaurante. */
   tableOnlinePayment: false,
+  /** Divisão de conta com Pix direto para a chave da própria unidade (requer chave + recebedor configurados na unidade e conferência do caixa). */
+  tableDirectPixSplit: true,
 } as const;
