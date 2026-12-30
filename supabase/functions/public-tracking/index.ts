@@ -47,7 +47,7 @@ serve(async (req) => {
       admin.from("unit_settings").select("currency").eq("unit_id", order.unit_id).maybeSingle(),
       admin.from("units").select("name").eq("id", order.unit_id).maybeSingle(),
       admin.from("pix_transactions").select("pix_code, amount, status, expires_at")
-        .eq("order_id", order.id).order("generated_at", { ascending: false }).limit(1).maybeSingle(),
+        .eq("order_id", order.id).eq("unit_id", order.unit_id).order("generated_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
 
     return json({

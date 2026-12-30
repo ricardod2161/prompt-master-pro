@@ -103,7 +103,7 @@ function TableMetrics({ tables, totalRevenue, avgOccupiedTime }: {
     { label: "Livres", value: metrics.free.toString(), icon: Users, color: "text-emerald-500", bgColor: "bg-emerald-500/10" },
     { label: "Ocupadas", value: metrics.occupied.toString(), icon: UtensilsCrossed, color: "text-blue-500", bgColor: "bg-blue-500/10" },
     { label: "Aguardando", value: metrics.pending.toString(), icon: Clock, color: "text-amber-500", bgColor: "bg-amber-500/10" },
-    { label: "Consumo em aberto", value: `R$ ${totalRevenue.toFixed(2)}`, icon: DollarSign, color: "text-primary", bgColor: "bg-primary/10" },
+    { label: "Consumo em aberto", value: formatBRL(totalRevenue), icon: DollarSign, color: "text-primary", bgColor: "bg-primary/10" },
     { label: "Tempo Médio", value: avgOccupiedTime, icon: Timer, color: "text-violet-500", bgColor: "bg-violet-500/10" },
   ];
 
@@ -207,12 +207,12 @@ function TableCard({
       
       <CardContent className="p-5 sm:p-6 relative z-10">
         {/* Header */}
-        <div className="flex items-start justify-between mb-4 sm:mb-5">
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-4 sm:mb-5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="text-2xl sm:text-3xl font-bold">Mesa {table.number}</h3>
+              <h3 className="text-2xl sm:text-3xl font-bold truncate">Mesa {table.number}</h3>
               {status === "pending_order" && (
-                <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-amber-500 animate-pulse" />
+                <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-amber-500 animate-pulse shrink-0" />
               )}
             </div>
             <div className="flex items-center gap-1.5 mt-2 flex-wrap">
@@ -337,21 +337,21 @@ function TableCard({
           </div>
         )}
         {/* Action Buttons */}
-        <div className="flex gap-2 flex-wrap opacity-90 group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-2 flex-wrap opacity-90 group-hover:opacity-100 transition-opacity">
           {/* + Pedido button — always visible */}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="outline"
                 size="sm"
-                className="flex-1 h-9 sm:h-10 text-sm bg-primary/10 text-primary hover:bg-primary/20 border-primary/30 font-semibold"
+                className="flex-1 min-w-[96px] h-9 sm:h-10 text-sm bg-primary/10 text-primary hover:bg-primary/20 border-primary/30 font-semibold whitespace-nowrap"
                 onClick={(e) => {
                   e.stopPropagation();
                   onNewOrder?.();
                 }}
               >
-                <Plus className="h-4 w-4 mr-1.5" />
-                <span>Pedido</span>
+                <Plus className="h-4 w-4 mr-1.5 shrink-0" />
+                <span className="truncate">Pedido</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>Novo pedido no PDV para esta mesa</TooltipContent>
@@ -363,104 +363,107 @@ function TableCard({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="flex-1 h-9 sm:h-10 text-sm bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 border-emerald-500/30"
+                  className="flex-1 min-w-[96px] h-9 sm:h-10 text-sm bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 border-emerald-500/30 whitespace-nowrap"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRelease();
                   }}
                 >
-                  <Check className="h-4 w-4 mr-1.5" />
-                  <span>Liberar</span>
+                  <Check className="h-4 w-4 mr-1.5 shrink-0" />
+                  <span className="truncate">Liberar</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Liberar mesa (status → Livre)</TooltipContent>
             </Tooltip>
           )}
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={`Gerar QR Code da Mesa ${table.number}`}
-                className="h-9 sm:h-10 px-3 text-sm bg-background/60 backdrop-blur-sm hover:bg-primary/10 hover:text-primary hover:border-primary/50 transition-colors"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onGenerateQR();
-                }}
-              >
-                <QrCode className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Gerar QR Code</TooltipContent>
-          </Tooltip>
-          
-          {ordersCount > 0 && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-9 sm:h-10 px-3 text-sm bg-background/60 backdrop-blur-sm"
+                  aria-label={`Gerar QR Code da Mesa ${table.number}`}
+                  className="h-9 sm:h-10 w-9 sm:w-10 p-0 shrink-0 text-sm bg-background/60 backdrop-blur-sm hover:bg-primary/10 hover:text-primary hover:border-primary/50 transition-colors"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onViewOrders?.();
+                    onGenerateQR();
                   }}
                 >
-                  <Receipt className="h-4 w-4" /><span className="sr-only">Ver conta da mesa {table.number}</span>
+                  <QrCode className="h-4 w-4" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Ver Conta</TooltipContent>
+              <TooltipContent>Gerar QR Code</TooltipContent>
             </Tooltip>
-          )}
-          
-          <AlertDialog>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <AlertDialogTrigger asChild>
+            
+            {ordersCount > 0 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label={`Remover Mesa ${table.number}`}
-                    className="h-9 sm:h-10 px-3 text-destructive hover:text-destructive hover:bg-destructive/10 bg-background/60 backdrop-blur-sm"
-                    onClick={(e) => e.stopPropagation()}
+                    aria-label={`Ver conta da Mesa ${table.number}`}
+                    className="h-9 sm:h-10 w-9 sm:w-10 p-0 shrink-0 text-sm bg-background/60 backdrop-blur-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewOrders?.();
+                    }}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Receipt className="h-4 w-4" /><span className="sr-only">Ver conta da mesa {table.number}</span>
                   </Button>
-                </AlertDialogTrigger>
-              </TooltipTrigger>
-              <TooltipContent>Remover Mesa</TooltipContent>
-            </Tooltip>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle className="flex items-center gap-2">
-                  <AlertCircle className="h-5 w-5 text-destructive" />
-                  Remover Mesa {table.number}?
-                </AlertDialogTitle>
-                <AlertDialogDescription asChild>
-                  <div className="space-y-2">
-                    <p>Esta ação não pode ser desfeita.</p>
-                    {ordersCount > 0 && (
-                      <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
-                        ⚠️ Esta mesa possui <strong>{ordersCount} pedido{ordersCount > 1 ? "s" : ""} ativo{ordersCount > 1 ? "s" : ""}</strong> no valor total de{" "}
-                        <strong>{formatBRL(totalRevenue)}</strong>. Receba o pagamento ou encerre a conta antes de remover a mesa.
-                      </div>
-                    )}
-                  </div>
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <AlertDialogAction 
-                  onClick={onDelete}
-                  disabled={ordersCount > 0}
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                >
-                  Remover
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                </TooltipTrigger>
+                <TooltipContent>Ver Conta</TooltipContent>
+              </Tooltip>
+            )}
+            
+            <AlertDialog>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Remover Mesa ${table.number}`}
+                      className="h-9 sm:h-10 w-9 sm:w-10 p-0 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10 bg-background/60 backdrop-blur-sm"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </AlertDialogTrigger>
+                </TooltipTrigger>
+                <TooltipContent>Remover Mesa</TooltipContent>
+              </Tooltip>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="flex items-center gap-2">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                    Remover Mesa {table.number}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription asChild>
+                    <div className="space-y-2">
+                      <p>Esta ação não pode ser desfeita.</p>
+                      {ordersCount > 0 && (
+                        <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
+                          ⚠️ Esta mesa possui <strong>{ordersCount} pedido{ordersCount > 1 ? "s" : ""} ativo{ordersCount > 1 ? "s" : ""}</strong> no valor total de{" "}
+                          <strong>{formatBRL(totalRevenue)}</strong>. Receba o pagamento ou encerre a conta antes de remover a mesa.
+                        </div>
+                      )}
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction 
+                    onClick={onDelete}
+                    disabled={ordersCount > 0}
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  >
+                    Remover
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         </div>
       </CardContent>
     </Card>

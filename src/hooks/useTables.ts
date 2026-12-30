@@ -195,11 +195,15 @@ export function useDeleteTable() {
     },
     onError: (error: Error) => {
       const msg = error?.message ?? "";
+      const code = (error as { code?: string })?.code ?? "";
+      console.error("[useDeleteTable] remove_or_archive_table failed:", { code, message: msg });
       const friendly = msg.includes("TABLE_HAS_OPEN_BILL")
         ? "Esta mesa possui uma conta aberta. Receba o pagamento ou encerre a conta antes de remover."
         : msg.includes("FORBIDDEN")
           ? "Apenas o gerente ou administrador pode remover mesas."
-          : translateTableError(error);
+          : code === "42501" || /permission denied/i.test(msg)
+            ? "Permissão negada para remover a mesa. Atualize a página para carregar a versão mais recente e tente novamente."
+            : translateTableError(error);
       toast({
         title: "Não foi possível remover a mesa",
         description: friendly,

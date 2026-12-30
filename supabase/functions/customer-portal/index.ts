@@ -51,7 +51,7 @@ serve(async (req) => {
 
     const { data: plan } = await admin
       .from("owner_plans")
-      .select("tier, status, cancel_at_period_end, asaas_subscription_id, current_period_end")
+      .select("tier, status, cancel_at_period_end, asaas_cancel_confirmed_at, asaas_subscription_id, current_period_end")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -67,12 +67,13 @@ serve(async (req) => {
     const headers = { access_token: asaasKey, "Content-Type": "application/json" };
 
     if (action === "cancel") {
-      if (plan.cancel_at_period_end || plan.status === "canceled") {
+      // P0-5: só considerar já cancelada quando o cancelamento remoto no Asaas foi efetivamente confirmado
+      if (plan.cancel_at_period_end && plan.asaas_cancel_confirmed_at) {
         return json({
           canceled: true,
           cancelAtPeriodEnd: true,
           accessUntil: plan.current_period_end,
-          message: "Sua assinatura já está com cancelamento agendado. Seu acesso continua ativo até o fim do período atual.",
+          message: "Sua assinatura já está com cancelamento confirmado no provedor. Seu acesso continua ativo até o fim do período atual.",
         });
       }
 
@@ -116,6 +117,7 @@ serve(async (req) => {
 
         const { error: updErr } = await admin.from("owner_plans").update({
           cancel_at_period_end: true,
+          asaas_cancel_confirmed_at: nowIso,
           status: periodStillValid ? plan.status : "canceled",
           current_period_end: isDelinquent ? nowIso : plan.current_period_end,
           updated_at: nowIso,

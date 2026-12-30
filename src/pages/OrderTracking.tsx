@@ -347,8 +347,20 @@ export default function OrderTracking() {
           </CardContent>
         </Card>
 
-        {/* Pix Payment Section */}
-        {pixCode && !isCancelled && (
+        {/* Pix Payment Section — só exibe cobrança enquanto pendente e não expirada */}
+        {pix?.status === "confirmed" && !isCancelled && (
+          <Card className="border-2 border-emerald-500/30 bg-emerald-500/5">
+            <CardContent className="p-4 flex items-center justify-center gap-2 text-emerald-600 font-semibold">
+              <CheckCircle2 className="h-5 w-5" />
+              <span>Pagamento Pix confirmado</span>
+            </CardContent>
+          </Card>
+        )}
+        {pixCode &&
+          pix?.status === "pending" &&
+          (!pix.expires_at || new Date(pix.expires_at).getTime() > Date.now()) &&
+          !isCancelled &&
+          currentStatus !== "completed" && (
           <Card className="border-2 border-emerald-500/30 overflow-hidden shadow-lg">
             {/* Header */}
             <div className="bg-gradient-to-r from-emerald-500 to-emerald-600 p-4 text-white">

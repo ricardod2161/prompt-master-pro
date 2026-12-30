@@ -68,8 +68,9 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
     if (!user) return;
     setIsResetting(true);
     try {
-      const { error } = await supabase.rpc("reset_unit_data", {
+      const { error } = await (supabase.rpc as any)("reset_unit_data", {
         _unit_id: unitId,
+        _confirm_phrase: `RESETAR ${unitName.trim().toUpperCase()}`,
       });
 
       if (error) throw error;
@@ -78,7 +79,13 @@ export function DangerZoneSection({ unitId, unitName, onResetComplete }: DangerZ
       onResetComplete();
       navigate("/dashboard");
     } catch (err: any) {
-      toast({ title: "Erro ao resetar", description: err.message || "Erro desconhecido", variant: "destructive" });
+      const raw = String(err?.message || "");
+      const friendly = raw.includes("FINANCIAL_HISTORY_PROTECTED")
+        ? "Esta unidade possui histórico financeiro ou movimentações de caixa confirmadas e não pode ser resetada."
+        : raw.includes("CONFIRMATION_REQUIRED")
+          ? "Frase de confirmação inválida."
+          : raw || "Erro desconhecido";
+      toast({ title: "Erro ao resetar", description: friendly, variant: "destructive" });
     } finally {
       setIsResetting(false);
       setShowFinalConfirm(false);

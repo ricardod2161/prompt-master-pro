@@ -38,14 +38,47 @@ export function newSubscriptionTerms(input: {
   return { status: "incomplete" as const, nextDueDate: new Date(now).toISOString().slice(0, 10), periodEnd: null };
 }
 
+export interface AsaasPaymentSummary {
+  status?: string;
+  dueDate?: string | null;
+  dateCreated?: string | null;
+  paymentDate?: string | null;
+}
+
 /**
- * Estorno, chargeback e fatura vencida têm prioridade sobre qualquer pagamento histórico,
- * impedindo que uma cobrança antiga reative assinatura contestada ou estornada.
+ * Reconcilia pelo ciclo financeiro mais recente (dueDate/dateCreated desc),
+ * priorizando chargeback/vencimento ativo e estorno do ciclo atual, sem deixar
+ * um estorno antigo de meses atrás bloquear um novo ciclo já quitado.
  */
-export function reconciledStatus(payments: Array<{ status?: string }>): "canceled" | "past_due" | "active" | null {
-  if (payments.some((p) => REFUNDED.includes(upper(p.status)))) return "canceled";
+export function reconciledStatus(payments: AsaasPaymentSummary[]): "canceled" | "past_due" | "active" | null {
+  if (!payments.length) return null;
+
+  // Qualquer fatura atualmente vencida ou em chargeback/disputa ativa bloqueia imediatamente
   if (payments.some((p) => CHARGEBACK_OR_DISPUTE.includes(upper(p.status)))) return "past_due";
-  if (payments.some((p) => PAID.includes(upper(p.status)))) return "active";
+
+  // Ordena do ciclo mais recente para o mais antigo (quando houver datas)
+  const sorted = [...payments].sort((a, b) => {
+    const da = String(a.dueDate || a.paymentDate || a.dateCreated || "");
+    const db = String(b.dueDate || b.paymentDate || b.dateCreated || "");
+    return db.localeCompare(da);
+  });
+
+  const latest = sorted[0];
+  const latestStatus = upper(latest.status);
+
+  // Se o ciclo mais recente foi pago, um estorno de ciclo anterior não cancela o ciclo atual
+  if (PAID.includes(latestStatus)) return "active";
+  if (REFUNDED.includes(latestStatus)) return "canceled";
+
+  // Sem datas (ou ciclo mais recente ainda PENDING): verifica se houve estorno sem novo pagamento posterior
+  const firstDecisive = sorted.find((p) => {
+    const s = upper(p.status);
+    return PAID.includes(s) || REFUNDED.includes(s);
+  });
+  if (!firstDecisive) return null;
+  const s = upper(firstDecisive.status);
+  if (REFUNDED.includes(s)) return "canceled";
+  if (PAID.includes(s)) return "active";
   return null;
 }
 

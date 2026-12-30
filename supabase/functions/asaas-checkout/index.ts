@@ -112,7 +112,7 @@ serve(async (req) => {
 
     const { data: existingPlan, error: planReadErr } = await admin
       .from("owner_plans")
-      .select("tier, status, cancel_at_period_end, asaas_customer_id, asaas_subscription_id, current_period_end, asaas_pending_attempt_id, asaas_pending_attempt_at")
+      .select("tier, status, cancel_at_period_end, asaas_cancel_confirmed_at, asaas_customer_id, asaas_subscription_id, current_period_end, asaas_pending_attempt_id, asaas_pending_attempt_at, asaas_pending_attempt_status, asaas_last_event_at")
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -121,9 +121,18 @@ serve(async (req) => {
       return json({ error: "Erro ao verificar assinatura atual." }, 500);
     }
 
+    const hasUncertainAttempt = Boolean(
+      existingPlan?.asaas_pending_attempt_id &&
+      (existingPlan.asaas_pending_attempt_status === "uncertain" ||
+        (existingPlan.asaas_pending_attempt_at &&
+          Date.now() - new Date(existingPlan.asaas_pending_attempt_at).getTime() < 10 * 60 * 1000))
+    );
+
     if (
+      !hasUncertainAttempt &&
       existingPlan?.asaas_subscription_id &&
       !existingPlan.cancel_at_period_end &&
+      !existingPlan.asaas_cancel_confirmed_at &&
       (existingPlan.status === "active" || existingPlan.status === "trialing")
     ) {
       const notExpired = !existingPlan.current_period_end || new Date(existingPlan.current_period_end).getTime() > Date.now();
@@ -321,7 +330,7 @@ serve(async (req) => {
           }, 503);
         }
 
-        const payments = pData.data as Array<{ status?: string; invoiceUrl?: string | null }>;
+        const payments = pData.data as Array<{ status?: string; dueDate?: string | null; dateCreated?: string | null; paymentDate?: string | null; invoiceUrl?: string | null }>;
         const terms = newSubscriptionTerms({ accountCreatedAt: user.created_at, plan: existingPlan });
         const paymentStatus = statusFromPayments(payments);
         const reconciledStatus = paymentStatus ?? terms.status;
@@ -338,27 +347,44 @@ serve(async (req) => {
             ? new Date().toISOString()
             : terms.periodEnd;
 
-        const { error: reconUpsertErr } = await admin.from("owner_plans").upsert({
-          user_id: user.id,
-          tier: parsedRef.refTier,
-          status: reconciledStatus,
-          cancel_at_period_end: reconciledStatus === "canceled",
-          extra_units: parsedRef.refExtra,
-          billing_provider: "asaas",
-          asaas_customer_id: customerId,
-          asaas_subscription_id: validMatch.id,
-          current_period_end: reconEnd,
-          asaas_pending_attempt_id: null,
-          asaas_pending_attempt_at: null,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: "user_id" });
+        // P0-5: assinatura ainda ACTIVE no Asaas mesmo após estorno NÃO teve cancelamento remoto confirmado
+        // Não sobrescrever estado de webhook mais recente se chegou durante a reconciliação
+        const { data: latestRow } = await admin
+          .from("owner_plans")
+          .select("asaas_last_event_at")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        const webhookAdvanced = Boolean(
+          latestRow?.asaas_last_event_at &&
+          existingPlan?.asaas_last_event_at &&
+          new Date(latestRow.asaas_last_event_at).getTime() > new Date(existingPlan.asaas_last_event_at).getTime()
+        );
 
-        if (reconUpsertErr) {
-          console.error("[ASAAS-CHECKOUT] Reconciliation DB persistence failed:", reconUpsertErr);
-          return json({
-            error: "Assinatura já existe no Asaas, mas falhou ao sincronizar no banco. Tente novamente.",
-            code: "RECONCILIATION_PERSISTENCE_FAILED",
-          }, 500);
+        if (!webhookAdvanced) {
+          const { error: reconUpsertErr } = await admin.from("owner_plans").upsert({
+            user_id: user.id,
+            tier: parsedRef.refTier,
+            status: reconciledStatus,
+            cancel_at_period_end: false,
+            asaas_cancel_confirmed_at: null,
+            extra_units: parsedRef.refExtra,
+            billing_provider: "asaas",
+            asaas_customer_id: customerId,
+            asaas_subscription_id: validMatch.id,
+            current_period_end: reconEnd,
+            asaas_pending_attempt_id: null,
+            asaas_pending_attempt_at: null,
+            asaas_pending_attempt_status: null,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: "user_id" });
+
+          if (reconUpsertErr) {
+            console.error("[ASAAS-CHECKOUT] Reconciliation DB persistence failed:", reconUpsertErr);
+            return json({
+              error: "Assinatura já existe no Asaas, mas falhou ao sincronizar no banco. Tente novamente.",
+              code: "RECONCILIATION_PERSISTENCE_FAILED",
+            }, 500);
+          }
         }
 
         const remainingTrialDays = reconciledStatus === "trialing" && reconEnd
@@ -396,7 +422,7 @@ serve(async (req) => {
     const nextDueDate = terms.nextDueDate;
     const description = extraUnits > 0 ? `${tierInfo.name} + ${extraUnits} unidade(s) extra` : tierInfo.name;
 
-    // Registra tentativa persistente antes da chamada externa (sobrevive à expiração do lock)
+    // P0-2: registra tentativa durável 'in_flight' antes da chamada externa
     const attemptNow = new Date().toISOString();
     const { error: attemptErr } = await admin.from("owner_plans").upsert({
       user_id: user.id,
@@ -406,6 +432,7 @@ serve(async (req) => {
       asaas_customer_id: customerId,
       asaas_pending_attempt_id: lockId,
       asaas_pending_attempt_at: attemptNow,
+      asaas_pending_attempt_status: "in_flight",
       updated_at: attemptNow,
     }, { onConflict: "user_id" });
     if (attemptErr) {
@@ -429,6 +456,11 @@ serve(async (req) => {
         }),
       }, 15_000);
     } catch (subNetErr) {
+      // Timeout ou erro de rede: resultado incerto — mantém tentativa marcada como 'uncertain' (NUNCA limpa)
+      await admin.from("owner_plans").update({
+        asaas_pending_attempt_status: "uncertain",
+        updated_at: new Date().toISOString(),
+      }).eq("user_id", user.id).eq("asaas_pending_attempt_id", lockId);
       console.error("[ASAAS-CHECKOUT] create subscription timeout/network error:", subNetErr);
       return json({
         error: "Tempo limite excedido ao comunicar com o Asaas. Aguarde e tente novamente para conciliar automaticamente sem duplicar cobrança.",
@@ -436,10 +468,26 @@ serve(async (req) => {
       }, 504);
     }
     const subData = await subRes.json().catch(() => null);
+
+    // HTTP 5xx ou resposta JSON inválida: resultado ambíguo — mantém tentativa 'uncertain' sem limpar
+    if (subRes.status >= 500 || (subRes.ok && !subData?.id)) {
+      await admin.from("owner_plans").update({
+        asaas_pending_attempt_status: "uncertain",
+        updated_at: new Date().toISOString(),
+      }).eq("user_id", user.id).eq("asaas_pending_attempt_id", lockId);
+      console.error("[ASAAS-CHECKOUT] ambiguous Asaas create response:", subRes.status, subData);
+      return json({
+        error: "Resposta ambígua do Asaas ao criar assinatura. Tente novamente em instantes para conciliar sem duplicidade.",
+        code: "SUBSCRIPTION_CREATE_AMBIGUOUS",
+      }, 502);
+    }
+
     if (!subRes.ok || !subData?.id) {
+      // Apenas rejeição definitiva 4xx limpa a tentativa pendente
       await admin.from("owner_plans").update({
         asaas_pending_attempt_id: null,
         asaas_pending_attempt_at: null,
+        asaas_pending_attempt_status: null,
         updated_at: new Date().toISOString(),
       }).eq("user_id", user.id).eq("asaas_pending_attempt_id", lockId);
       console.error("[ASAAS-CHECKOUT] create subscription failed:", subData);
@@ -451,6 +499,7 @@ serve(async (req) => {
       tier,
       status: terms.status,
       cancel_at_period_end: false,
+      asaas_cancel_confirmed_at: null,
       extra_units: extraUnits,
       billing_provider: "asaas",
       asaas_customer_id: customerId,
@@ -458,6 +507,7 @@ serve(async (req) => {
       current_period_end: terms.periodEnd,
       asaas_pending_attempt_id: null,
       asaas_pending_attempt_at: null,
+      asaas_pending_attempt_status: null,
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
 

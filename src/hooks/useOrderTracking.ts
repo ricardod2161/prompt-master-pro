@@ -47,7 +47,12 @@ export function useOrderTracking(token: string) {
         order: OrderData | null;
         unitSettings: UnitSettings | null;
         unitInfo: UnitInfo | null;
-        pix: { pix_code: string | null; amount: number | null; expires_at: string | null } | null;
+        pix: {
+          pix_code: string | null;
+          amount: number | null;
+          status: "pending" | "confirmed" | "expired" | "cancelled" | null;
+          expires_at: string | null;
+        } | null;
       } | null;
     },
     enabled: !!token,
@@ -68,7 +73,8 @@ export function useOrderTracking(token: string) {
       case "pending": return 0;
       case "preparing": return 50;
       case "ready":
-      case "delivered": return 100;
+      case "delivered":
+      case "completed": return 100;
       case "cancelled": return 0;
       default: return 0;
     }
@@ -79,6 +85,7 @@ export function useOrderTracking(token: string) {
       case "preparing": return "Preparando";
       case "ready": return "Pronto";
       case "delivered": return "Entregue";
+      case "completed": return "Concluído";
       case "cancelled": return "Cancelado";
       default: return status;
     }
