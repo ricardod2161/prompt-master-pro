@@ -58,9 +58,9 @@ export function AppLayout({ children }: { children?: ReactNode }) {
     } else if (!authLoading && !unitLoading && user && !selectedUnit) {
       navigate("/select-unit");
     } else if (!authLoading && user && selectedUnit && location.pathname !== '/pricing') {
-      // Check if subscription is expired (not trialing and not active)
+      // Respeita acesso válido quando subscribed=true (inclusive canceling e manual_override)
       const { status, subscribed } = subscription;
-      if (status && status !== 'active' && status !== 'trialing') {
+      if (!subscribed && status && status !== 'active' && status !== 'trialing' && status !== 'canceling' && status !== 'manual_override') {
         navigate("/pricing");
       }
     }

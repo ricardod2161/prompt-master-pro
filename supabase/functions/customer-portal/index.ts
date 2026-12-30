@@ -22,9 +22,7 @@ serve(async (req) => {
     if (!authHeader?.startsWith("Bearer ")) return json({ error: "Não autenticado" }, 401);
     const token = authHeader.slice(7);
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-    const admin = createClient(supabaseUrl, serviceKey, {
+    const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
@@ -53,7 +51,7 @@ serve(async (req) => {
 
     const { data: plan } = await admin
       .from("owner_plans")
-      .select("tier, status, asaas_subscription_id, current_period_end")
+      .select("tier, status, cancel_at_period_end, asaas_subscription_id, current_period_end")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -69,18 +67,41 @@ serve(async (req) => {
     const headers = { access_token: asaasKey, "Content-Type": "application/json" };
 
     if (action === "cancel") {
+      if (plan.cancel_at_period_end) {
+        return json({
+          canceled: true,
+          cancelAtPeriodEnd: true,
+          accessUntil: plan.current_period_end,
+          message: "Sua assinatura já está com cancelamento agendado. Seu acesso continua ativo até o fim do período atual.",
+        });
+      }
+
       const delRes = await fetch(`${baseUrl}/subscriptions/${plan.asaas_subscription_id}`, {
         method: "DELETE",
         headers,
       });
-      if (!delRes.ok) {
-        return json({ error: "Não foi possível cancelar a assinatura no Asaas." }, 502);
+      const delBody = await delRes.json().catch(() => ({}));
+      const confirmed = delRes.ok && (delBody?.deleted === true || delRes.status === 200 || delRes.status === 204);
+      if (!confirmed) {
+        console.error("[CUSTOMER-PORTAL] Asaas cancel failed:", delRes.status, delBody);
+        return json({ error: "Não foi possível confirmar o cancelamento no Asaas. Tente novamente ou fale com o suporte." }, 502);
       }
+
+      const periodStillValid = Boolean(plan.current_period_end && new Date(plan.current_period_end).getTime() > Date.now());
       await admin.from("owner_plans").update({
-        status: "canceled",
+        cancel_at_period_end: true,
+        status: periodStillValid ? plan.status : "canceled",
         updated_at: new Date().toISOString(),
       }).eq("user_id", userId);
-      return json({ canceled: true, message: "Assinatura cancelada com sucesso. Seu acesso segue até o fim do período atual." });
+
+      return json({
+        canceled: true,
+        cancelAtPeriodEnd: true,
+        accessUntil: plan.current_period_end,
+        message: periodStillValid
+          ? "Renovação cancelada com sucesso. Seu acesso continua liberado até o fim do período atual."
+          : "Assinatura cancelada com sucesso.",
+      });
     }
 
     const payRes = await fetch(`${baseUrl}/subscriptions/${plan.asaas_subscription_id}/payments?limit=1`, { headers });
@@ -93,7 +114,14 @@ serve(async (req) => {
       return json({ error: "Nenhuma fatura disponível no momento. Fale com o suporte para alterar seu plano." }, 404);
     }
 
-    return json({ url: invoiceUrl, provider: "asaas", status: plan.status, tier: plan.tier });
+    return json({
+      url: invoiceUrl,
+      provider: "asaas",
+      status: plan.status,
+      tier: plan.tier,
+      cancelAtPeriodEnd: plan.cancel_at_period_end,
+      accessUntil: plan.current_period_end,
+    });
   } catch (e) {
     console.error("[CUSTOMER-PORTAL] error:", e);
     return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);

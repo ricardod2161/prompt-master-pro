@@ -184,6 +184,48 @@ serve(async (req) => {
         headers: asaasHeaders,
         body: JSON.stringify({ cpfCnpj }),
       });
+
+      // Item 4: Reconciliação persistente contra timeout/expiração do lock!
+      // Se o Asaas já possui assinatura ACTIVE para este cliente, persiste em owner_plans e reutiliza em vez de duplicar.
+      const reconRes = await fetch(
+        `${baseUrl}/subscriptions?customer=${encodeURIComponent(customerId)}&status=ACTIVE&limit=10`,
+        { headers: asaasHeaders },
+      );
+      if (reconRes.ok) {
+        const reconData = await reconRes.json();
+        const activeSub = (reconData?.data ?? []).find((s: any) => s?.status === "ACTIVE" && s?.id);
+        if (activeSub) {
+          const reconEnd = activeSub.nextDueDate
+            ? new Date(`${String(activeSub.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
+            : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+          await admin.from("owner_plans").upsert({
+            user_id: user.id,
+            tier,
+            status: "trialing",
+            cancel_at_period_end: false,
+            extra_units: extraUnits,
+            billing_provider: "asaas",
+            asaas_customer_id: customerId,
+            asaas_subscription_id: activeSub.id,
+            current_period_end: reconEnd,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: "user_id" });
+
+          let reconInvoiceUrl: string | null = null;
+          const pRes = await fetch(`${baseUrl}/subscriptions/${activeSub.id}/payments?limit=1`, { headers: asaasHeaders });
+          if (pRes.ok) {
+            const pData = await pRes.json();
+            reconInvoiceUrl = pData?.data?.[0]?.invoiceUrl ?? null;
+          }
+          return json({
+            url: reconInvoiceUrl,
+            subscriptionId: activeSub.id,
+            nextDueDate: activeSub.nextDueDate ?? null,
+            trialDays: TRIAL_DAYS,
+            reconciled: true,
+          }, 200);
+        }
+      }
     } else {
       const createCustRes = await fetch(`${baseUrl}/customers`, {
         method: "POST",
