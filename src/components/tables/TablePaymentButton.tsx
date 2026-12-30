@@ -67,24 +67,50 @@ function Checkout({ tableId, number, sessionId, close, onSettled }: Props & { cl
     for (const key of ["orders","tables","table-bill","bill-payments","pending-bill-payments","confirmed-payments","cash-register","dashboard","reports"])
       void cache.invalidateQueries({queryKey: [key]});
   };
-  const deliverAll = useMutation({
+  const deliverReady = useMutation({
     retry: false,
     mutationFn: async () => {
       if (!bill?.session) throw new Error("NO_OPEN_BILL");
-      const { error } = await supabase
-        .from("orders")
-        .update({ status: "delivered" })
-        .eq("session_id", bill.session)
-        .in("status", ["pending", "preparing", "ready"]);
-      if (error) throw error;
+      const { data, error } = await (supabase.rpc as any)("deliver_ready_table_orders", {
+        _table_id: tableId,
+        _session_id: bill.session,
+      });
+      if (error || !data) throw new Error(error?.message ?? "DELIVER_FAILED");
+      return data as { ok: boolean; delivered_count: number; still_in_kitchen: number; reason: string };
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       refresh();
-      toast({ title: "Pedidos marcados como entregues", description: "Agora você já pode registrar o pagamento da mesa." });
       resetRequest(crypto.randomUUID());
+      if (res.delivered_count > 0 && res.still_in_kitchen === 0) {
+        toast({
+          title: `${res.delivered_count} pedido${res.delivered_count > 1 ? "s" : ""} pronto${res.delivered_count > 1 ? "s" : ""} entregue${res.delivered_count > 1 ? "s" : ""}`,
+          description: "Agora você já pode registrar o pagamento da mesa.",
+        });
+      } else if (res.delivered_count > 0 && res.still_in_kitchen > 0) {
+        toast({
+          title: `${res.delivered_count} pronto${res.delivered_count > 1 ? "s" : ""} entregue${res.delivered_count > 1 ? "s" : ""}`,
+          description: `Ainda há ${res.still_in_kitchen} pedido${res.still_in_kitchen > 1 ? "s" : ""} em preparo na cozinha (KDS).`,
+        });
+      } else if (res.still_in_kitchen > 0) {
+        toast({
+          title: "Pedidos ainda na cozinha",
+          description: `Há ${res.still_in_kitchen} pedido${res.still_in_kitchen > 1 ? "s" : ""} pendente${res.still_in_kitchen > 1 ? "s" : ""} ou em preparo. Finalize no KDS antes de entregar.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Nenhum pedido pronto para entregar",
+          description: "Confira o status atualizado dos pedidos da mesa.",
+          variant: "destructive",
+        });
+      }
     },
-    onError: () => {
-      toast({ title: "Não foi possível marcar como entregue", description: "Tente novamente ou finalize os pedidos pela tela de Pedidos.", variant: "destructive" });
+    onError: (err: Error) => {
+      toast({
+        title: "Não foi possível confirmar a entrega",
+        description: explain(err),
+        variant: "destructive",
+      });
     },
   });
   const payment = useMutation({
@@ -132,10 +158,10 @@ function Checkout({ tableId, number, sessionId, close, onSettled }: Props & { cl
             {bill.allowed && bill.pending === 0 && !bill.ready && due > 0 && (
               <Button
                 className="w-full"
-                disabled={deliverAll.isPending}
-                onClick={() => deliverAll.mutate()}
+                disabled={deliverReady.isPending}
+                onClick={() => deliverReady.mutate()}
               >
-                {deliverAll.isPending ? "Finalizando entregas…" : "Marcar pedidos como entregues"}
+                {deliverReady.isPending ? "Confirmando entregas…" : "Confirmar entrega de pedidos prontos"}
               </Button>
             )}
           </div>

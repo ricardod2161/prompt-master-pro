@@ -21,6 +21,7 @@ export function useTables() {
         .from("tables")
         .select("*")
         .eq("unit_id", selectedUnit.id)
+        .is("archived_at", null)
         .order("number");
 
       if (error) throw error;
@@ -175,23 +176,29 @@ export function useDeleteTable() {
 
   return useMutation({
     mutationFn: async (tableId: string) => {
-      const { error } = await supabase
-        .from("tables")
-        .delete()
-        .eq("id", tableId);
+      const { data, error } = await (supabase.rpc as any)("remove_or_archive_table", {
+        _table_id: tableId,
+      });
 
       if (error) throw error;
+      return data as { ok: boolean; action: "archived" | "deleted" | "already_archived"; table_id: string };
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.refetchQueries({ queryKey: ["tables"] });
-      toast({ title: "Mesa removida!" });
+      toast({
+        title: res?.action === "archived" ? "Mesa arquivada" : "Mesa removida!",
+        description:
+          res?.action === "archived"
+            ? "A mesa foi arquivada para preservar o histórico financeiro. Você já pode reutilizar o número."
+            : undefined,
+      });
     },
     onError: (error: Error) => {
       const msg = error?.message ?? "";
       const friendly = msg.includes("TABLE_HAS_OPEN_BILL")
         ? "Esta mesa possui uma conta aberta. Receba o pagamento ou encerre a conta antes de remover."
-        : msg.includes("foreign key")
-          ? "Não foi possível remover esta mesa porque ela ainda tem pedidos vinculados em aberto."
+        : msg.includes("FORBIDDEN")
+          ? "Apenas o gerente ou administrador pode remover mesas."
           : translateTableError(error);
       toast({
         title: "Não foi possível remover a mesa",
