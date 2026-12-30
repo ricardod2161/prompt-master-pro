@@ -38,6 +38,11 @@ serve(async (req) => {
       status, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
 
+  let admin: ReturnType<typeof createClient> | null = null;
+  let lockUserId: string | null = null;
+  const lockId = crypto.randomUUID();
+  let lockClaimed = false;
+
   try {
     const asaasKey = Deno.env.get("ASAAS_API_KEY");
     if (!asaasKey) {
@@ -50,7 +55,7 @@ serve(async (req) => {
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const admin = createClient(supabaseUrl, serviceKey, {
+    admin = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
@@ -58,6 +63,7 @@ serve(async (req) => {
     if (userError || !userData?.user?.email) return json({ error: "Sessão inválida" }, 401);
 
     const user = userData.user;
+    lockUserId = user.id;
     const body = await req.json().catch(() => ({}));
     const tier = typeof body?.tier === "string" ? body.tier.toLowerCase() : "";
 
@@ -70,6 +76,20 @@ serve(async (req) => {
 
     const tierInfo = TIER_PRICES[tier];
     if (!tierInfo) return json({ error: "Plano inválido (use starter ou pro)." }, 400);
+
+    const { data: lockData, error: lockErr } = await admin.rpc("asaas_claim_checkout_lock", {
+      _user_id: user.id,
+      _lock_id: lockId,
+      _ttl_seconds: 60,
+    });
+    if (lockErr) return json({ error: "Erro ao iniciar checkout com segurança." }, 500);
+    if ((lockData as { result?: string } | null)?.result === "busy") {
+      return json({
+        error: "Já existe uma solicitação de assinatura em andamento. Aguarde alguns segundos.",
+        code: "CHECKOUT_IN_PROGRESS",
+      }, 409);
+    }
+    lockClaimed = true;
 
     const extraUnits = Math.max(0, Math.min(20, Number(body?.extraUnits ?? 0) || 0));
     const totalValue = tierInfo.value + extraUnits * EXTRA_UNIT_PRICE;
@@ -219,16 +239,26 @@ serve(async (req) => {
     }, { onConflict: "user_id" });
 
     if (upsertErr) {
-      console.error("[ASAAS-CHECKOUT] DB persistence failed, rolling back Asaas subscription:", upsertErr);
+      console.error("[ASAAS-CHECKOUT] DB persistence failed, attempting Asaas rollback:", upsertErr);
+      let rollbackConfirmed = false;
       try {
-        await fetch(`${baseUrl}/subscriptions/${subData.id}`, {
+        const rbRes = await fetch(`${baseUrl}/subscriptions/${subData.id}`, {
           method: "DELETE",
           headers: asaasHeaders,
         });
+        const rbBody = await rbRes.json().catch(() => ({}));
+        rollbackConfirmed = rbRes.ok && (rbBody?.deleted === true || rbRes.status === 200 || rbRes.status === 204);
       } catch (rbErr) {
-        console.error("[ASAAS-CHECKOUT] rollback failed:", rbErr);
+        console.error("[ASAAS-CHECKOUT] CRITICAL rollback exception:", rbErr);
       }
-      return json({ error: "Falha ao registrar assinatura no banco. Nenhuma cobrança foi mantida.", code: "PERSISTENCE_FAILED" }, 500);
+      return json({
+        error: rollbackConfirmed
+          ? "Falha ao registrar assinatura no banco. A cobrança no Asaas foi cancelada automaticamente."
+          : "Falha ao registrar assinatura e não foi possível confirmar o cancelamento automático. Fale com o suporte.",
+        code: rollbackConfirmed ? "PERSISTENCE_FAILED_ROLLED_BACK" : "PERSISTENCE_FAILED_ROLLBACK_UNCONFIRMED",
+        rollbackConfirmed,
+        asaasSubscriptionId: rollbackConfirmed ? undefined : subData.id,
+      }, 500);
     }
 
     let invoiceUrl: string | null = null;
@@ -242,5 +272,13 @@ serve(async (req) => {
   } catch (e) {
     console.error("[ASAAS-CHECKOUT] error:", e);
     return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
+  } finally {
+    if (admin && lockClaimed && lockUserId) {
+      try {
+        await admin.rpc("asaas_release_checkout_lock", { _user_id: lockUserId, _lock_id: lockId });
+      } catch (relErr) {
+        console.error("[ASAAS-CHECKOUT] lock release error:", relErr);
+      }
+    }
   }
 });

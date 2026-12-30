@@ -12,7 +12,7 @@
 // provedor alternativo não conseguir processar o payload (ex: input_audio).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { debitAISystem, checkAISystem, estimateCostUsd } from "./ai-wallet.ts";
+import { debitAISystem, checkAISystem, reserveAISystem, finalizeAIReservation, refundAIReservation, estimateCostUsd } from "./ai-wallet.ts";
 
 type ChatContent = string | Array<Record<string, unknown>>;
 export type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: ChatContent; [k: string]: unknown };
@@ -161,28 +161,36 @@ export async function chatWithFallback(opts: ChatOptions): Promise<ChatResult> {
     disableFallback = false,
   } = opts;
 
-  // ── 1) GATE ───────────────────────────────────────────
+  // ── 1) RESERVA ATÔMICA ANTES DA CHAMADA EXTERNA ───────
+  let reservationId: string | undefined;
   if (systemSlug) {
-    const gate = await checkAISystem(systemSlug, creditsToDebit);
-    if (!gate.ok) {
-      const err = new Error(`AI_GATE_BLOCKED:${gate.reason ?? "UNKNOWN"}`);
-      (err as any).code = gate.reason;
-      (err as any).available = gate.available ?? 0;
-      // log da tentativa bloqueada
+    const res = await reserveAISystem({
+      systemSlug,
+      amount: creditsToDebit,
+      model: Deno.env.get("LOVABLE_API_KEY") ? preferredModel : openaiFallbackModel,
+      userId,
+      unitId,
+      metadata: { function: functionName },
+    });
+    if (!res.ok) {
+      const err = new Error(`AI_GATE_BLOCKED:${res.reason ?? "UNKNOWN"}`);
+      (err as any).code = res.reason;
+      (err as any).available = res.available ?? 0;
       await logAttempt({
         functionName,
         systemSlug,
         unitId,
-        provider: "lovable",
-        model: preferredModel,
+        provider: "openai",
+        model: openaiFallbackModel,
         status: "error",
         durationMs: 0,
         fallbackUsed: false,
         creditsDebited: 0,
-        errorMessage: `GATE_BLOCKED:${gate.reason ?? "UNKNOWN"}`,
+        errorMessage: `GATE_BLOCKED:${res.reason ?? "UNKNOWN"}`,
       });
       throw err;
     }
+    reservationId = res.reservationId;
   }
 
   const lovableKey = Deno.env.get("LOVABLE_API_KEY");
@@ -214,13 +222,13 @@ export async function chatWithFallback(opts: ChatOptions): Promise<ChatResult> {
         const cost = await estimateCostUsd(preferredModel, totalTokens);
         const durationMs = Date.now() - t0;
 
-        // ── 3) DEBIT ───────────────────────────────────────
+        // ── 3) CONFIRMA RESERVA ────────────────────────────
         if (systemSlug) {
-          await debitAISystem({
-            systemSlug, amount: creditsToDebit, model: preferredModel,
+          await finalizeAIReservation({
+            reservationId, model: preferredModel,
             tokensInput: usage.prompt_tokens, tokensOutput: usage.completion_tokens,
             costUsd: cost, responseMs: durationMs,
-            unitId, userId, metadata: { function: functionName, fallback: false },
+            metadata: { function: functionName, fallback: false },
           });
         }
 
@@ -296,11 +304,11 @@ export async function chatWithFallback(opts: ChatOptions): Promise<ChatResult> {
       const durationMs = Date.now() - t1;
 
       if (systemSlug) {
-        await debitAISystem({
-          systemSlug, amount: creditsToDebit, model: openaiFallbackModel,
+        await finalizeAIReservation({
+          reservationId, model: openaiFallbackModel,
           tokensInput: usage.prompt_tokens, tokensOutput: usage.completion_tokens,
           costUsd: cost, responseMs: durationMs,
-          unitId, userId, metadata: { function: functionName, fallback: isFallback },
+          metadata: { function: functionName, fallback: isFallback },
         });
       }
 
@@ -329,6 +337,9 @@ export async function chatWithFallback(opts: ChatOptions): Promise<ChatResult> {
     throw new Error(errMsg);
   } catch (e) {
     const errMsg = e instanceof Error ? e.message : String(e);
+    if (reservationId) {
+      await refundAIReservation(reservationId, errMsg.slice(0, 120));
+    }
     await logAttempt({
       functionName, systemSlug, unitId,
       provider: "openai", model: openaiFallbackModel,

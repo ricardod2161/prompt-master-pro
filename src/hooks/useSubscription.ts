@@ -111,10 +111,59 @@ export function useSubscription() {
     }
   }, [createCheckout, toast]);
 
+  const cancelSubscription = useCallback(async (): Promise<boolean> => {
+    setIsLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('customer-portal', {
+        body: { action: 'cancel' },
+      });
+
+      if (error) {
+        let serverMsg = error.message || 'Erro ao cancelar assinatura';
+        try {
+          const ctx = (error as { context?: Response }).context;
+          if (ctx && typeof ctx.json === 'function') {
+            const errBody = await ctx.json();
+            if (errBody?.error) serverMsg = errBody.error;
+          }
+        } catch {
+          // ignore
+        }
+        throw new Error(serverMsg);
+      }
+
+      if (data?.error) {
+        toast({
+          title: "Aviso",
+          description: data.error,
+          variant: data?.isManualOverride ? "default" : "destructive",
+        });
+        return false;
+      }
+
+      toast({
+        title: "Assinatura cancelada",
+        description: data?.message || "Renovação cancelada. Seu acesso segue liberado até o fim do período atual.",
+      });
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      toast({
+        title: "Erro ao cancelar",
+        description: message,
+        variant: "destructive",
+      });
+      return false;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [toast]);
+
   return {
     isLoading,
     createCheckout,
     openCustomerPortal,
+    cancelSubscription,
     startCheckout
   };
 }

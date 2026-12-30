@@ -53,6 +53,7 @@ export function useOrders(filters?: {
   dateRange?: { start: Date; end: Date };
   limit?: number;
   openTableOrders?: boolean;
+  activeKitchenOrders?: boolean;
 }) {
   const { selectedUnit } = useUnit();
   const queryClient = useQueryClient();
@@ -85,8 +86,13 @@ export function useOrders(filters?: {
           delivery_order:delivery_orders(*)
         `)
         .eq("unit_id", selectedUnit.id)
-        .order("created_at", { ascending: false })
-        .limit(filters?.limit ?? 200);
+        .order("created_at", { ascending: false });
+
+      if (filters?.activeKitchenOrders) {
+        q = q.in("status", ["pending", "preparing", "ready"]);
+      } else {
+        q = q.limit(filters?.limit ?? 200);
+      }
 
       if (filters?.openTableOrders) {
         q = q.eq("channel", "table").in("status", ["pending", "preparing", "ready", "delivered"]).not("session_id","is",null);

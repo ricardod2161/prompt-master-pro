@@ -26,23 +26,18 @@ export function useSidebarStats() {
         };
       }
 
-      const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-
-      // Pedidos pendentes (últimas 24h — alinhado com o KDS após meia-noite)
+      // Todos os pedidos ativos (pendentes / em preparo) — alinhado 100% com o KDS sem corte de 24h
       const { count: pendingCount } = await supabase
         .from("orders")
         .select("*", { count: "exact", head: true })
         .eq("unit_id", selectedUnit.id)
-        .eq("status", "pending")
-        .gte("created_at", cutoffIso);
+        .eq("status", "pending");
 
-      // Pedidos em preparo (últimas 24h — alinhado com o KDS após meia-noite)
       const { count: preparingCount } = await supabase
         .from("orders")
         .select("*", { count: "exact", head: true })
         .eq("unit_id", selectedUnit.id)
-        .eq("status", "preparing")
-        .gte("created_at", cutoffIso);
+        .eq("status", "preparing");
 
       // Itens com estoque baixo
       const { data: lowStock } = await supabase

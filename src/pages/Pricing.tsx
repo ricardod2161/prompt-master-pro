@@ -12,6 +12,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSubscription } from "@/hooks/useSubscription";
 import { PricingCard } from "@/components/subscription/PricingCard";
@@ -51,10 +61,11 @@ const faqItems = [
 
 export default function Pricing() {
   const { subscription, isSubscriptionLoading, checkSubscription } = useAuth();
-  const { isLoading, startCheckout, openCustomerPortal } = useSubscription();
+  const { isLoading, startCheckout, openCustomerPortal, cancelSubscription } = useSubscription();
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier | null>(null);
   const [cpfCnpj, setCpfCnpj] = useState("");
   const [docError, setDocError] = useState<string | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   const tiers = Object.entries(SUBSCRIPTION_TIERS) as [SubscriptionTier, typeof SUBSCRIPTION_TIERS[SubscriptionTier]][];
 
@@ -121,6 +132,17 @@ export default function Pricing() {
                 <RefreshCw className={`h-3.5 w-3.5 ${isSubscriptionLoading ? 'animate-spin' : ''}`} />
                 Atualizar
               </Button>
+              {subscription.subscribed && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                  onClick={() => setCancelOpen(true)}
+                  disabled={isLoading}
+                >
+                  Cancelar assinatura
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -262,6 +284,35 @@ export default function Pricing() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Cancel Subscription Confirmation Dialog */}
+      <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancelar renovação da assinatura?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Ao cancelar, a renovação automática no Asaas será encerrada sem multa. Conforme nossos Termos de Uso, seu acesso permanece liberado até o fim do período atual
+              {subscription.subscriptionEnd
+                ? ` (${new Date(subscription.subscriptionEnd).toLocaleDateString("pt-BR")})`
+                : ""}
+              .
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isLoading}>Manter assinatura</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isLoading}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async () => {
+                const ok = await cancelSubscription();
+                if (ok) await checkSubscription();
+                setCancelOpen(false);
+              }}
+            >
+              {isLoading ? "Cancelando..." : "Confirmar cancelamento"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

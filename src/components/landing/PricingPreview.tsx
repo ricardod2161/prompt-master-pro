@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
 import { trackPixelEvent } from "@/hooks/usePixelTracking";
 import { SUBSCRIPTION_TIERS, SubscriptionTier } from "@/lib/subscription-tiers";
+import { FEATURE_AVAILABILITY } from "@/lib/feature-availability";
 
 const PLAN_DESCRIPTIONS: Record<SubscriptionTier, string> = {
   starter: "Para pequenos restaurantes",
@@ -16,6 +17,7 @@ const PLAN_DESCRIPTIONS: Record<SubscriptionTier, string> = {
 
 const PLANS = (Object.entries(SUBSCRIPTION_TIERS) as [SubscriptionTier, (typeof SUBSCRIPTION_TIERS)[SubscriptionTier]][]).map(
   ([tier, config]) => ({
+    tier,
     name: config.name,
     description: PLAN_DESCRIPTIONS[tier],
     price: String(config.price),
@@ -111,16 +113,22 @@ export function PricingPreview() {
               </ul>
 
               {/* CTA */}
-              <Link to="/login">
-                <Button
-                  className={cn(
-                    "w-full",
-                    plan.popular ? "bg-primary" : "bg-secondary text-secondary-foreground"
-                  )}
-                >
-                  Começar Agora
+              {plan.tier === "enterprise" && !FEATURE_AVAILABILITY.enterprisePlan ? (
+                <Button className="w-full" variant="secondary" disabled>
+                  Em breve
                 </Button>
-              </Link>
+              ) : (
+                <Link to="/login">
+                  <Button
+                    className={cn(
+                      "w-full",
+                      plan.popular ? "bg-primary" : "bg-secondary text-secondary-foreground"
+                    )}
+                  >
+                    Começar Agora
+                  </Button>
+                </Link>
+              )}
             </div>
           ))}
         </div>

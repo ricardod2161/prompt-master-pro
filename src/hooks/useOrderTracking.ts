@@ -6,7 +6,6 @@ import type { Database } from "@/integrations/supabase/types";
 type OrderStatus = Database["public"]["Enums"]["order_status"];
 
 interface OrderItem {
-  id: string;
   product_name: string;
   quantity: number;
   unit_price: number;
@@ -14,30 +13,22 @@ interface OrderItem {
 }
 
 interface OrderData {
-  id: string;
   order_number: number;
   status: OrderStatus;
   total_price: number;
   customer_name: string | null;
   channel: string;
   created_at: string;
-  table_id: string | null;
-  unit_id: string;
   items: OrderItem[];
   table_number?: number | null;
 }
 
 interface UnitSettings {
-  pix_key: string | null;
-  pix_merchant_name: string | null;
-  pix_merchant_city: string | null;
   currency: string | null;
 }
 
 interface UnitInfo {
-  id: string;
   name: string;
-  address: string | null;
 }
 
 export function useOrderTracking(token: string) {

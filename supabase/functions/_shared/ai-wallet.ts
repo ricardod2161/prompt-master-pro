@@ -141,6 +141,69 @@ export async function checkAISystem(
   }
 }
 
+export async function reserveAISystem(opts: {
+  systemSlug: string;
+  amount?: number;
+  model?: string;
+  userId?: string | null;
+  unitId?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<{ ok: boolean; reservationId?: string; reason?: string; available?: number }> {
+  const db = admin();
+  if (!db) return { ok: true };
+  try {
+    const { data, error } = await db.rpc("ai_reserve_credits", {
+      _system_slug: opts.systemSlug,
+      _amount: opts.amount ?? 1,
+      _user_id: opts.userId ?? null,
+      _unit_id: opts.unitId ?? null,
+      _model: opts.model ?? null,
+      _metadata: opts.metadata ?? {},
+    });
+    if (error || !data) return { ok: false, reason: error?.message ?? "RESERVE_FAILED", available: 0 };
+    const r = data as { ok: boolean; reservation_id?: string; reason?: string; available?: number };
+    return { ok: Boolean(r.ok), reservationId: r.reservation_id, reason: r.reason, available: r.available };
+  } catch (e) {
+    console.error("[ai-wallet] reserve exception:", e);
+    return { ok: false, reason: "RESERVE_EXCEPTION", available: 0 };
+  }
+}
+
+export async function finalizeAIReservation(opts: {
+  reservationId?: string;
+  model?: string;
+  tokensInput?: number;
+  tokensOutput?: number;
+  costUsd?: number;
+  responseMs?: number;
+  metadata?: Record<string, unknown>;
+}): Promise<boolean> {
+  if (!opts.reservationId) return true;
+  const db = admin();
+  if (!db) return false;
+  const { error } = await db.rpc("ai_finalize_reservation", {
+    _reservation_id: opts.reservationId,
+    _model: opts.model ?? null,
+    _tokens_in: opts.tokensInput ?? 0,
+    _tokens_out: opts.tokensOutput ?? 0,
+    _cost_usd: opts.costUsd ?? 0,
+    _response_ms: opts.responseMs ?? null,
+    _metadata: opts.metadata ?? {},
+  });
+  return !error;
+}
+
+export async function refundAIReservation(reservationId?: string, reason = "provider_error"): Promise<boolean> {
+  if (!reservationId) return true;
+  const db = admin();
+  if (!db) return false;
+  const { error } = await db.rpc("ai_refund_reservation", {
+    _reservation_id: reservationId,
+    _reason: reason,
+  });
+  return !error;
+}
+
 /** Resposta HTTP padronizada para uso nas edge functions ao falhar no gate. */
 export function aiGateBlockedResponse(
   check: { ok: boolean; reason?: string; available?: number },

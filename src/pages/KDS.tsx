@@ -210,7 +210,7 @@ function KDSColumn({
 }
 
 export default function KDS() {
-  const { data: orders, isLoading } = useOrders({ limit: 100 });
+  const { data: orders, isLoading } = useOrders({ activeKitchenOrders: true });
   const updateOrderStatus = useUpdateOrderStatus();
   const updateKitchenStatus = useUpdateKitchenStatus();
   const sendNotification = useOrderNotification();
@@ -220,12 +220,11 @@ export default function KDS() {
     return stored === null ? true : stored === "true";
   });
 
-  // Pedidos ativos das últimas 24h (não some após meia-noite e bate 100% com o badge da sidebar)
+  // Exibe TODOS os pedidos ativos até sua conclusão (sem limite arbitrário e sem corte de 24h)
   const { pending, preparing, ready } = useMemo(() => {
     if (!orders) return { pending: [], preparing: [], ready: [] };
 
-    const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
-    const todayOrders = orders.filter((o) => new Date(o.created_at).getTime() >= cutoffMs);
+    const todayOrders = orders;
 
     const withKitchenStatus = todayOrders.map((order) => ({
       ...order,

@@ -1,6 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
 import { useOrderTracking } from "@/hooks/useOrderTracking";
-import { generatePixCode, isValidPixKey } from "@/lib/pix-generator";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -142,26 +141,14 @@ export default function OrderTracking() {
     isLoading,
     currentStatus,
     progressPercentage,
-    statusLabel,
-    unitSettings,
     unitInfo,
+    pix,
   } = useOrderTracking(token || "");
 
-  // Generate Pix code
+  // Usa apenas o código Pix retornado pela transação do pedido (sem expor pix_key da unidade)
   const pixCode = useMemo(() => {
-    if (!unitSettings?.pix_key || !isValidPixKey(unitSettings.pix_key) || !order) {
-      return null;
-    }
-
-    return generatePixCode({
-      pixKey: unitSettings.pix_key,
-      merchantName: unitSettings.pix_merchant_name || unitInfo?.name || "RESTAURANTE",
-      merchantCity: unitSettings.pix_merchant_city || "BRASIL",
-      amount: order.total_price,
-      transactionId: `PED${order.order_number}`,
-      description: `Pedido ${order.order_number}`,
-    });
-  }, [unitSettings, unitInfo, order]);
+    return pix?.pix_code || null;
+  }, [pix]);
 
   // Copy Pix code to clipboard
   const handleCopyPix = useCallback(() => {
@@ -245,13 +232,7 @@ export default function OrderTracking() {
             variant="ghost"
             size="sm"
             className="rounded-full"
-            onClick={() => {
-              if (order?.table_id) {
-                navigate(`/order/${order.table_id}`);
-              } else {
-                navigate(-1);
-              }
-            }}
+            onClick={() => navigate(-1)}
           >
             <ArrowLeft className="h-4 w-4 mr-1" />
             Voltar
@@ -441,19 +422,11 @@ export default function OrderTracking() {
                   Dados do beneficiário
                 </p>
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Nome:</span>
+                  <span className="text-sm text-muted-foreground">Estabelecimento:</span>
                   <span className="text-sm font-medium">
-                    {unitSettings?.pix_merchant_name || unitInfo?.name || "RESTAURANTE"}
+                    {unitInfo?.name || "RESTAURANTE"}
                   </span>
                 </div>
-                {unitSettings?.pix_key && (
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Chave:</span>
-                    <span className="text-sm font-mono">
-                      {formatPixKey(unitSettings.pix_key)}
-                    </span>
-                  </div>
-                )}
               </div>
 
               {/* Instructions */}
@@ -473,8 +446,8 @@ export default function OrderTracking() {
             </h3>
 
             <div className="space-y-3">
-              {order.items.map((item) => (
-                <div key={item.id} className="flex justify-between items-center">
+              {order.items.map((item, idx) => (
+                <div key={`${item.product_name}-${idx}`} className="flex justify-between items-center">
                   <div className="flex items-center gap-3">
                     <Badge variant="secondary" className="h-6 w-6 p-0 justify-center">
                       {item.quantity}
@@ -503,7 +476,6 @@ export default function OrderTracking() {
         {unitInfo && (
           <div className="text-center text-sm text-muted-foreground">
             <p className="font-medium">{unitInfo.name}</p>
-            {unitInfo.address && <p>{unitInfo.address}</p>}
           </div>
         )}
       </main>
