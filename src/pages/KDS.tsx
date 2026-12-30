@@ -210,7 +210,7 @@ function KDSColumn({
 }
 
 export default function KDS() {
-  const { data: orders, isLoading } = useOrders();
+  const { data: orders, isLoading } = useOrders({ limit: 100 });
   const updateOrderStatus = useUpdateOrderStatus();
   const updateKitchenStatus = useUpdateKitchenStatus();
   const sendNotification = useOrderNotification();
@@ -220,13 +220,12 @@ export default function KDS() {
     return stored === null ? true : stored === "true";
   });
 
-  // Filter and categorize orders (today only)
+  // Pedidos ativos das últimas 24h (não some após meia-noite e bate 100% com o badge da sidebar)
   const { pending, preparing, ready } = useMemo(() => {
     if (!orders) return { pending: [], preparing: [], ready: [] };
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayOrders = orders.filter((o) => new Date(o.created_at) >= today);
+    const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+    const todayOrders = orders.filter((o) => new Date(o.created_at).getTime() >= cutoffMs);
 
     const withKitchenStatus = todayOrders.map((order) => ({
       ...order,

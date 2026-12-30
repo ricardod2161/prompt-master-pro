@@ -60,30 +60,15 @@ export function useOrderTracking(token: string) {
       } | null;
     },
     enabled: !!token,
-    staleTime: 1000 * 60,
+    staleTime: 1000 * 15,
+    refetchInterval: 1000 * 15,
   });
 
   const order = orderQuery.data?.order ?? null;
 
   useEffect(() => {
-    if (!order?.id) return;
-    const orderId = order.id;
-    const channel = supabase
-      .channel(`order-${orderId}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `id=eq.${orderId}` },
-        (payload) => {
-          const newStatus = payload.new.status as OrderStatus;
-          setRealtimeStatus(newStatus);
-          queryClient.invalidateQueries({ queryKey: ["order-tracking", token] });
-        }
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [order?.id, token, queryClient]);
+    setRealtimeStatus(null);
+  }, [order?.status]);
 
   const currentStatus = realtimeStatus || order?.status || "pending";
 

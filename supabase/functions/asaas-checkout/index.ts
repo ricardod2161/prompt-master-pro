@@ -10,7 +10,6 @@ const corsHeaders = {
 const TIER_PRICES: Record<string, { name: string; value: number }> = {
   starter: { name: "RestaurantOS Starter", value: 99 },
   pro: { name: "RestaurantOS Pro", value: 199 },
-  enterprise: { name: "RestaurantOS Enterprise", value: 399 },
 };
 const EXTRA_UNIT_PRICE = 79;
 const TRIAL_DAYS = 30;
@@ -61,8 +60,16 @@ serve(async (req) => {
     const user = userData.user;
     const body = await req.json().catch(() => ({}));
     const tier = typeof body?.tier === "string" ? body.tier.toLowerCase() : "";
+
+    if (tier === "enterprise") {
+      return json({
+        error: "O plano Enterprise ainda não está disponível para contratação online. Fale com o suporte.",
+        code: "ENTERPRISE_DISABLED",
+      }, 403);
+    }
+
     const tierInfo = TIER_PRICES[tier];
-    if (!tierInfo) return json({ error: "Plano inválido (use starter, pro ou enterprise)." }, 400);
+    if (!tierInfo) return json({ error: "Plano inválido (use starter ou pro)." }, 400);
 
     const extraUnits = Math.max(0, Math.min(20, Number(body?.extraUnits ?? 0) || 0));
     const totalValue = tierInfo.value + extraUnits * EXTRA_UNIT_PRICE;
@@ -70,6 +77,52 @@ serve(async (req) => {
     const billingType = ["PIX", "CREDIT_CARD", "BOLETO", "UNDEFINED"].includes(String(body?.billingType || "").toUpperCase())
       ? String(body.billingType).toUpperCase()
       : "UNDEFINED";
+
+    const baseUrl = getAsaasBaseUrl();
+    const asaasHeaders = { access_token: asaasKey, "Content-Type": "application/json" };
+
+    const { data: existingPlan, error: planReadErr } = await admin
+      .from("owner_plans")
+      .select("tier, status, asaas_customer_id, asaas_subscription_id, current_period_end")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (planReadErr) {
+      console.error("[ASAAS-CHECKOUT] owner_plans read error:", planReadErr);
+      return json({ error: "Erro ao verificar assinatura atual." }, 500);
+    }
+
+    if (existingPlan?.asaas_subscription_id && (existingPlan.status === "active" || existingPlan.status === "trialing")) {
+      const notExpired = !existingPlan.current_period_end || new Date(existingPlan.current_period_end).getTime() > Date.now();
+      if (notExpired) {
+        if (existingPlan.status === "active") {
+          return json({
+            error: "Você já possui uma assinatura ativa. Use 'Gerenciar Assinatura' para consultar sua fatura.",
+            hasActiveSubscription: true,
+          }, 200);
+        }
+        let existingInvoiceUrl: string | null = null;
+        const payRes = await fetch(`${baseUrl}/subscriptions/${existingPlan.asaas_subscription_id}/payments?limit=1`, {
+          headers: asaasHeaders,
+        });
+        if (payRes.ok) {
+          const payData = await payRes.json();
+          existingInvoiceUrl = payData?.data?.[0]?.invoiceUrl ?? null;
+        }
+        if (existingInvoiceUrl) {
+          return json({
+            url: existingInvoiceUrl,
+            subscriptionId: existingPlan.asaas_subscription_id,
+            reused: true,
+            trialDays: TRIAL_DAYS,
+          }, 200);
+        }
+        return json({
+          error: "Você já possui um período de teste ativo vinculado ao Asaas.",
+          hasActiveSubscription: true,
+        }, 200);
+      }
+    }
 
     if (cpfCnpj.length !== 11 && cpfCnpj.length !== 14) {
       const { data: unitRows } = await admin
@@ -92,19 +145,6 @@ serve(async (req) => {
         code: "CPF_CNPJ_REQUIRED",
       }, 400);
     }
-
-    const { data: existingPlan } = await admin
-      .from("owner_plans")
-      .select("status, asaas_customer_id, asaas_subscription_id")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (existingPlan?.status === "active" && existingPlan?.asaas_subscription_id) {
-      return json({ error: "Você já possui uma assinatura ativa.", hasActiveSubscription: true }, 200);
-    }
-
-    const baseUrl = getAsaasBaseUrl();
-    const asaasHeaders = { access_token: asaasKey, "Content-Type": "application/json" };
 
     let customerId = existingPlan?.asaas_customer_id ?? null;
     if (!customerId) {
@@ -165,15 +205,8 @@ serve(async (req) => {
       return json({ error: subData?.errors?.[0]?.description || "Erro ao criar assinatura no Asaas." }, 400);
     }
 
-    let invoiceUrl: string | null = null;
-    const payRes = await fetch(`${baseUrl}/subscriptions/${subData.id}/payments?limit=1`, { headers: asaasHeaders });
-    if (payRes.ok) {
-      const payData = await payRes.json();
-      invoiceUrl = payData?.data?.[0]?.invoiceUrl ?? null;
-    }
-
-    const trialEndIso = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    await admin.from("owner_plans").upsert({
+    const trialEndIso = new Date(`${nextDueDate}T23:59:59.000Z`).toISOString();
+    const { error: upsertErr } = await admin.from("owner_plans").upsert({
       user_id: user.id,
       tier,
       status: "trialing",
@@ -185,7 +218,27 @@ serve(async (req) => {
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
 
-    return json({ url: invoiceUrl, subscriptionId: subData.id, nextDueDate, trialDays: TRIAL_DAYS });
+    if (upsertErr) {
+      console.error("[ASAAS-CHECKOUT] DB persistence failed, rolling back Asaas subscription:", upsertErr);
+      try {
+        await fetch(`${baseUrl}/subscriptions/${subData.id}`, {
+          method: "DELETE",
+          headers: asaasHeaders,
+        });
+      } catch (rbErr) {
+        console.error("[ASAAS-CHECKOUT] rollback failed:", rbErr);
+      }
+      return json({ error: "Falha ao registrar assinatura no banco. Nenhuma cobrança foi mantida.", code: "PERSISTENCE_FAILED" }, 500);
+    }
+
+    let invoiceUrl: string | null = null;
+    const payRes = await fetch(`${baseUrl}/subscriptions/${subData.id}/payments?limit=1`, { headers: asaasHeaders });
+    if (payRes.ok) {
+      const payData = await payRes.json();
+      invoiceUrl = payData?.data?.[0]?.invoiceUrl ?? null;
+    }
+
+    return json({ url: invoiceUrl, subscriptionId: subData.id, nextDueDate, trialDays: TRIAL_DAYS, reused: false });
   } catch (e) {
     console.error("[ASAAS-CHECKOUT] error:", e);
     return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
