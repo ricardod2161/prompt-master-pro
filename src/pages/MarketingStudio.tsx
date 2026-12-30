@@ -552,20 +552,20 @@ export default function MarketingStudio() {
               Comprar Créditos
             </DialogTitle>
             <DialogDescription>
-              Cada crédito gera 1 imagem profissional com IA. Escolha seu pacote:
+              A compra avulsa de pacotes de créditos estará disponível em breve. Você continua com seus créditos gratuitos renovados mensalmente.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 pt-2">
             {CREDIT_PACKAGES.map((pkg) => (
               <button
                 key={pkg.id}
-                onClick={() => handlePurchase(pkg.id)}
-                disabled={purchasingPackage !== null}
+                type="button"
+                disabled
                 className={cn(
-                  "w-full flex items-center justify-between p-4 rounded-lg border-2 transition-all text-left",
+                  "w-full flex items-center justify-between p-4 rounded-lg border-2 transition-all text-left opacity-60 cursor-not-allowed",
                   pkg.popular
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:border-primary/50"
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border"
                 )}
               >
                 <div className="flex items-center gap-3">
@@ -578,23 +578,19 @@ export default function MarketingStudio() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold">{pkg.credits} créditos</span>
-                      {pkg.popular && <Badge variant="default" className="text-[10px]">Popular</Badge>}
+                      <Badge variant="secondary" className="text-[10px]">Em breve</Badge>
                     </div>
                     <span className="text-xs text-muted-foreground">{pkg.perCredit}/crédito</span>
                   </div>
                 </div>
                 <div className="text-right">
-                  {purchasingPackage === pkg.id ? (
-                    <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                  ) : (
-                    <span className="font-bold text-lg">{pkg.price}</span>
-                  )}
+                  <span className="font-bold text-lg">{pkg.price}</span>
                 </div>
               </button>
             ))}
           </div>
           <p className="text-xs text-muted-foreground text-center pt-2">
-            Pagamento seguro via Stripe. Créditos adicionados imediatamente após confirmação.
+            Compra avulsa temporariamente indisponível enquanto concluímos a integração de pacotes no Asaas.
           </p>
         </DialogContent>
       </Dialog>

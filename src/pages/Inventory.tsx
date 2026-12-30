@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { format } from "date-fns";
+import { formatBRL, formatQty } from "@/lib/format";
 import { Package, Plus, Minus, AlertTriangle, History, Edit, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -163,7 +164,7 @@ export default function Inventory() {
             <div className="flex flex-wrap gap-2">
               {lowStockItems.map((item) => (
                 <Badge key={item.id} variant="destructive">
-                  {item.name}: {item.current_stock} {item.unit_measure}
+                  {item.name}: {formatQty(item.current_stock)} {item.unit_measure}
                 </Badge>
               ))}
             </div>
@@ -206,19 +207,20 @@ export default function Inventory() {
                     <TableCell>{item.unit_measure}</TableCell>
                     <TableCell>
                       <span className={cn(isLow && "text-destructive font-bold")}>
-                        {item.current_stock}
+                        {formatQty(item.current_stock)}
                       </span>
                       {isLow && <AlertTriangle className="inline h-4 w-4 ml-1 text-destructive" />}
                     </TableCell>
-                    <TableCell>{item.min_stock || "-"}</TableCell>
+                    <TableCell>{item.min_stock ? formatQty(item.min_stock) : "-"}</TableCell>
                     <TableCell>
-                      {item.cost_per_unit ? `R$ ${item.cost_per_unit.toFixed(2)}` : "-"}
+                      {item.cost_per_unit ? formatBRL(item.cost_per_unit) : "-"}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`Movimentar estoque de ${item.name}`}
                           onClick={() => openMovementDialog(item)}
                         >
                           <Plus className="h-4 w-4" />
@@ -226,6 +228,7 @@ export default function Inventory() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`Histórico de ${item.name}`}
                           onClick={() => openHistoryDialog(item)}
                         >
                           <History className="h-4 w-4" />
@@ -233,13 +236,19 @@ export default function Inventory() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`Editar ${item.name}`}
                           onClick={() => openEditDialog(item)}
                         >
                           <Edit className="h-4 w-4" />
                         </Button>
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="sm" className="text-destructive">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Remover ${item.name}`}
+                              className="text-destructive"
+                            >
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           </AlertDialogTrigger>
@@ -398,7 +407,7 @@ export default function Inventory() {
           <DialogHeader>
             <DialogTitle>Movimentação - {selectedItem?.name}</DialogTitle>
             <DialogDescription>
-              Estoque atual: {selectedItem?.current_stock} {selectedItem?.unit_measure}
+              Estoque atual: {formatQty(selectedItem?.current_stock)} {selectedItem?.unit_measure}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

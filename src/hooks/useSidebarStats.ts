@@ -37,7 +37,7 @@ export function useSidebarStats() {
         .from("orders")
         .select("*", { count: "exact", head: true })
         .eq("unit_id", selectedUnit.id)
-        .eq("status", "preparing");
+        .in("status", ["pending", "preparing", "ready"]);
 
       // Itens com estoque baixo
       const { data: lowStock } = await supabase

@@ -13,6 +13,7 @@ interface PricingCardProps {
   onManage: () => void;
   index?: number;
   isTrialing?: boolean;
+  isManualOverride?: boolean;
 }
 
 const tierIcons: Record<SubscriptionTier, React.ElementType> = {
@@ -36,6 +37,7 @@ export function PricingCard({
   onManage,
   index = 0,
   isTrialing = false,
+  isManualOverride = false,
 }: PricingCardProps) {
   const isCurrentPlan = currentTier === tier;
   // Fase 1: contratação bloqueada até o billing Stripe fechar; Enterprise
@@ -119,21 +121,27 @@ export function PricingCard({
       {/* CTA Button */}
       <div className="mt-auto">
         {isCurrentPlan ? (
-          <Button
-            variant="outline"
-            className="w-full gap-2 h-11"
-            onClick={onManage}
-            disabled={isLoading}
-          >
-            {isLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <>
-                <Settings className="h-4 w-4" />
-                Gerenciar Assinatura
-              </>
-            )}
-          </Button>
+          isManualOverride ? (
+            <Button variant="outline" className="w-full gap-2 h-11 font-medium" disabled>
+              Acesso Administrativo (Override)
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              className="w-full gap-2 h-11"
+              onClick={onManage}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <>
+                  <Settings className="h-4 w-4" />
+                  Gerenciar Assinatura
+                </>
+              )}
+            </Button>
+          )
         ) : checkoutBlocked || tierUnavailable ? (
           <Button variant="outline" className="w-full gap-2 h-11 font-semibold" disabled>
             {tierUnavailable ? "Em breve" : "Contratação em breve"}

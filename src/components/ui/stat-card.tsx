@@ -91,21 +91,28 @@ const StatCard = React.forwardRef<HTMLDivElement, StatCardProps>(
 
           {change !== undefined && (
             <div className="flex items-center gap-1.5">
-              <div
-                className={cn(
-                  "flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded-full",
-                  isPositive
-                    ? "bg-status-success/10 text-status-success"
-                    : "bg-status-error/10 text-status-error"
-                )}
-              >
-                {isPositive ? (
-                  <ArrowUpRight className="h-3 w-3" />
-                ) : (
-                  <ArrowDownRight className="h-3 w-3" />
-                )}
-                {Math.abs(change).toFixed(1)}%
-              </div>
+              {change === 0 ? (
+                <div className="flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                  0,0%
+                </div>
+              ) : (
+                <div
+                  className={cn(
+                    "flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded-full",
+                    isPositive
+                      ? "bg-status-success/10 text-status-success"
+                      : "bg-status-error/10 text-status-error"
+                  )}
+                >
+                  {isPositive ? (
+                    <ArrowUpRight className="h-3 w-3" />
+                  ) : (
+                    <ArrowDownRight className="h-3 w-3" />
+                  )}
+                  {change > 0 ? "+" : "-"}
+                  {Math.abs(change).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+                </div>
+              )}
               <span className="text-xs text-muted-foreground">{changeLabel}</span>
             </div>
           )}

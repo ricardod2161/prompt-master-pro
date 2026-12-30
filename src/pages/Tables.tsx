@@ -1,4 +1,5 @@
 import { TablePaymentButton } from "@/components/tables/TablePaymentButton";
+import { formatBRL } from "@/lib/format";
 import { useState, useMemo, useCallback } from "react";
 import { 
   QrCode, Plus, Trash2, Eye, Users, Clock, UtensilsCrossed, 
@@ -283,7 +284,7 @@ function TableCard({
                     Pedido #{activeOrders[0].order_number}
                   </span>
                   <Badge className="text-sm font-bold bg-primary/10 text-primary hover:bg-primary/20 flex-shrink-0">
-                    R$ {activeOrders[0].total_price.toFixed(2)}
+                    {formatBRL(activeOrders[0].total_price)}
                   </Badge>
                 </div>
                 <div className="flex items-center justify-between mt-3">
@@ -309,14 +310,14 @@ function TableCard({
                     {ordersCount} Pedidos Ativos
                   </span>
                   <Badge className="text-sm font-bold bg-primary/10 text-primary hover:bg-primary/20 flex-shrink-0">
-                    R$ {totalRevenue.toFixed(2)}
+                    {formatBRL(totalRevenue)}
                   </Badge>
                 </div>
                 <div className="mt-2 space-y-1">
                   {activeOrders.slice(0, 3).map(o => (
                     <div key={o.id} className="flex items-center justify-between text-sm text-muted-foreground">
                       <span>#{o.order_number}</span>
-                      <span>R$ {o.total_price.toFixed(2)}</span>
+                      <span>{formatBRL(o.total_price)}</span>
                     </div>
                   ))}
                   {ordersCount > 3 && (
@@ -381,6 +382,7 @@ function TableCard({
               <Button
                 variant="outline"
                 size="sm"
+                aria-label={`Gerar QR Code da Mesa ${table.number}`}
                 className="h-9 sm:h-10 px-3 text-sm bg-background/60 backdrop-blur-sm hover:bg-primary/10 hover:text-primary hover:border-primary/50 transition-colors"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -419,6 +421,7 @@ function TableCard({
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label={`Remover Mesa ${table.number}`}
                     className="h-9 sm:h-10 px-3 text-destructive hover:text-destructive hover:bg-destructive/10 bg-background/60 backdrop-blur-sm"
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -440,7 +443,7 @@ function TableCard({
                     {ordersCount > 0 && (
                       <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
                         ⚠️ Esta mesa possui <strong>{ordersCount} pedido{ordersCount > 1 ? "s" : ""} ativo{ordersCount > 1 ? "s" : ""}</strong> no valor total de{" "}
-                        <strong>R$ {totalRevenue.toFixed(2)}</strong>. Receba o pagamento ou encerre a conta antes de remover a mesa.
+                        <strong>{formatBRL(totalRevenue)}</strong>. Receba o pagamento ou encerre a conta antes de remover a mesa.
                       </div>
                     )}
                   </div>

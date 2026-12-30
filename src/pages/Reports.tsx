@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { format, subDays, startOfDay, endOfDay } from "date-fns";
+import { formatBRL } from "@/lib/format";
 import { ptBR } from "date-fns/locale";
 import { TrendingUp, DollarSign, ShoppingBag, Users, Calendar, QrCode, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -212,7 +213,7 @@ export default function Reports() {
                   <DollarSign className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">R$ {confirmedRevenue.toFixed(2)}</div>
+                  <div className="text-2xl font-bold">{formatBRL(confirmedRevenue)}</div>
                   <p className="text-xs text-muted-foreground">Somente pagamentos confirmados</p>
                 </CardContent>
               </Card>
@@ -231,7 +232,7 @@ export default function Reports() {
                   <TrendingUp className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold">R$ {confirmedAverageTicket.toFixed(2)}</div>
+                  <div className="text-2xl font-bold">{formatBRL(confirmedAverageTicket)}</div>
                   <p className="text-xs text-muted-foreground">Por pedido pago no período</p>
                 </CardContent>
               </Card>
@@ -324,7 +325,7 @@ export default function Reports() {
                             <p className="font-medium truncate">{product.name}</p>
                             <p className="text-xs text-muted-foreground">{product.quantity} vendidos</p>
                           </div>
-                          <span className="font-semibold">R$ {product.revenue.toFixed(2)}</span>
+                          <span className="font-semibold">{formatBRL(product.revenue)}</span>
                         </div>
                       ))}
                     </div>

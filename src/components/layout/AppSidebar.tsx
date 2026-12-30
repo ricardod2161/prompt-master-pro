@@ -61,7 +61,7 @@ const menuItems = [
         url: "/kds", 
         icon: ChefHat,
         badge: { key: "preparingOrders", variant: "warning", pulse: true } as BadgeConfig,
-        tooltip: "Pedidos em preparo"
+        tooltip: "Pedidos ativos no KDS"
       },
       { 
         title: "Pedidos", 

@@ -23,9 +23,9 @@ export function LogoUpload({ unitId, currentLogoUrl, onLogoChange }: LogoUploadP
     if (!file) return;
 
     // Validar tipo
-    const validTypes = ["image/jpeg", "image/png", "image/webp", "image/svg+xml"];
+    const validTypes = ["image/jpeg", "image/png", "image/webp"];
     if (!validTypes.includes(file.type)) {
-      toast.error("Formato inválido. Use JPG, PNG, WebP ou SVG.");
+      toast.error("Formato inválido. Use JPG, PNG ou WebP.");
       return;
     }
 
@@ -185,7 +185,7 @@ export function LogoUpload({ unitId, currentLogoUrl, onLogoChange }: LogoUploadP
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/svg+xml"
+              accept="image/jpeg,image/png,image/webp"
               onChange={handleInputChange}
               className="hidden"
             />
@@ -206,7 +206,7 @@ export function LogoUpload({ unitId, currentLogoUrl, onLogoChange }: LogoUploadP
                       Arraste uma imagem ou clique para selecionar
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      JPG, PNG, WebP ou SVG • Máximo 5MB
+                      JPG, PNG ou WebP • Máximo 5MB
                     </p>
                   </div>
                 </>

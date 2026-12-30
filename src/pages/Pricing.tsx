@@ -132,7 +132,7 @@ export default function Pricing() {
                 <RefreshCw className={`h-3.5 w-3.5 ${isSubscriptionLoading ? 'animate-spin' : ''}`} />
                 Atualizar
               </Button>
-              {subscription.subscribed && (
+              {subscription.subscribed && !subscription.isManualOverride && subscription.hasAsaasSubscription && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -161,6 +161,7 @@ export default function Pricing() {
             onManage={openCustomerPortal}
             index={index}
             isTrialing={subscription.isTrialing}
+            isManualOverride={subscription.isManualOverride}
           />
         ))}
       </div>

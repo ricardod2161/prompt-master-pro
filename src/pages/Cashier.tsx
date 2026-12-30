@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { format } from "date-fns";
+import { formatBRL } from "@/lib/format";
 import { ptBR } from "date-fns/locale";
 import {
   Wallet,
@@ -173,7 +174,7 @@ export default function Cashier() {
                 <CardDescription>Saldo Atual</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">R$ {currentBalance.toFixed(2)}</div>
+                <div className="text-2xl font-bold">{formatBRL(currentBalance)}</div>
               </CardContent>
             </Card>
             <Card>
@@ -182,7 +183,7 @@ export default function Cashier() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-green-600">
-                  R$ {totalSales.toFixed(2)}
+                  {formatBRL(totalSales)}
                 </div>
               </CardContent>
             </Card>
@@ -192,7 +193,7 @@ export default function Cashier() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-red-600">
-                  R$ {totalWithdrawals.toFixed(2)}
+                  {formatBRL(totalWithdrawals)}
                 </div>
               </CardContent>
             </Card>
@@ -202,7 +203,7 @@ export default function Cashier() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-blue-600">
-                  R$ {totalDeposits.toFixed(2)}
+                  {formatBRL(totalDeposits)}
                 </div>
               </CardContent>
             </Card>
@@ -251,7 +252,7 @@ export default function Cashier() {
                               "text-right font-medium",
                               isNegative ? "text-red-600" : "text-green-600"
                             )}>
-                              {isNegative ? "-" : "+"} R$ {movement.amount.toFixed(2)}
+                              {isNegative ? "- " : "+ "}{formatBRL(movement.amount)}
                             </TableCell>
                           </TableRow>
                         );
@@ -308,7 +309,7 @@ export default function Cashier() {
           <div className="space-y-4">
             <div className="p-4 bg-muted rounded-lg">
               <p className="text-sm text-muted-foreground">Saldo Esperado</p>
-              <p className="text-2xl font-bold">R$ {currentBalance.toFixed(2)}</p>
+              <p className="text-2xl font-bold">{formatBRL(currentBalance)}</p>
             </div>
             <div className="space-y-2">
               <Label>Valor Contado</Label>
@@ -326,7 +327,7 @@ export default function Cashier() {
                 parseFloat(finalAmount) > currentBalance ? "bg-green-500/10" : "bg-red-500/10"
               )}>
                 <p className="text-sm font-medium">
-                  Diferença: R$ {(parseFloat(finalAmount) - currentBalance).toFixed(2)}
+                  Diferença: {formatBRL(parseFloat(finalAmount) - currentBalance)}
                 </p>
               </div>
             )}

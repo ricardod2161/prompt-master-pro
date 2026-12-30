@@ -85,7 +85,7 @@ export function AdminDashboard() {
       iconBg: "bg-purple-500",
     },
     {
-      title: "MRR estimado (Stripe ativo)",
+      title: "MRR estimado (Asaas produção)",
       value: formatCurrency(
         (stats?.subscriptionsByTier.starter || 0) * SUBSCRIPTION_TIERS.starter.price +
         (stats?.subscriptionsByTier.pro || 0) * SUBSCRIPTION_TIERS.pro.price +
@@ -154,7 +154,7 @@ export function AdminDashboard() {
         <CardHeader className="relative">
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-yellow-500" />
-            <CardTitle className="text-lg">Assinaturas ativas vinculadas ao Stripe</CardTitle>
+            <CardTitle className="text-lg">Assinaturas ativas vinculadas ao Asaas</CardTitle>
           </div>
         </CardHeader>
         <CardContent className="relative">
@@ -208,7 +208,7 @@ export function AdminDashboard() {
             ))}
           </div>
           
-          <p className="text-sm text-muted-foreground mt-4">Planos ativos manuais: {stats.manualActivePlans} · Testes: {stats.trialPlans} · Unidades extras de assinaturas ativas: {stats.extraUnits}</p>
+          <p className="text-sm text-muted-foreground mt-4">Planos ativos manuais (override): {stats.manualActivePlans} · Testes: {stats.trialPlans} · Unidades extras de assinaturas ativas: {stats.extraUnits}. Assinaturas em Sandbox e overrides não são contabilizados como receita real.</p>
           {/* Total MRR */}
           <div className="mt-6 p-4 rounded-xl bg-gradient-to-r from-primary/5 to-primary/10 border border-primary/20">
             <div className="flex items-center justify-between">
