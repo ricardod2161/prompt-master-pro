@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useUnit } from "@/contexts/UnitContext";
-import { useAuth } from "@/contexts/AuthContext";
 import { useEffect } from "react";
 import type { Tables, Enums } from "@/integrations/supabase/types";
 import { toast } from "@/hooks/use-toast";
@@ -71,34 +70,18 @@ export function useCashRegister() {
 
 export function useOpenCashRegister() {
   const { selectedUnit } = useUnit();
-  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (initialAmount: number) => {
-      if (!selectedUnit?.id) throw new Error("No unit selected");
+      if (!selectedUnit?.id) throw new Error("Nenhuma unidade selecionada");
 
-      const { data, error } = await supabase
-        .from("cash_registers")
-        .insert({
-          unit_id: selectedUnit.id,
-          initial_amount: initialAmount,
-          opened_by: user?.id,
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      // Create opening movement
-      await supabase.from("cash_movements").insert({
-        cash_register_id: data.id,
-        type: "opening",
-        amount: initialAmount,
-        description: "Abertura de caixa",
-        created_by: user?.id,
+      const { data, error } = await (supabase.rpc as any)("open_cash_register", {
+        _unit_id: selectedUnit.id,
+        _initial_amount: initialAmount,
       });
 
+      if (error) throw error;
       return data;
     },
     onSuccess: () => {
@@ -116,7 +99,6 @@ export function useOpenCashRegister() {
 }
 
 export function useCloseCashRegister() {
-  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -129,38 +111,13 @@ export function useCloseCashRegister() {
       finalAmount: number;
       notes?: string;
     }) => {
-      // Calculate expected amount from movements
-      const { data: movements } = await supabase
-        .from("cash_movements")
-        .select("*")
-        .eq("cash_register_id", registerId);
-
-      const expectedAmount = movements?.reduce((sum, mov) => {
-        if (mov.type === "withdrawal") return sum - mov.amount;
-        return sum + mov.amount;
-      }, 0) || 0;
-
-      const { error } = await supabase
-        .from("cash_registers")
-        .update({
-          closed_at: new Date().toISOString(),
-          closed_by: user?.id,
-          final_amount: finalAmount,
-          expected_amount: expectedAmount,
-          notes,
-        })
-        .eq("id", registerId);
+      const { error } = await (supabase.rpc as any)("close_cash_register", {
+        _register_id: registerId,
+        _final_amount: finalAmount,
+        _notes: notes ?? null,
+      });
 
       if (error) throw error;
-
-      // Create closing movement
-      await supabase.from("cash_movements").insert({
-        cash_register_id: registerId,
-        type: "closing",
-        amount: finalAmount,
-        description: "Fechamento de caixa",
-        created_by: user?.id,
-      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cash-register"] });
@@ -177,7 +134,6 @@ export function useCloseCashRegister() {
 }
 
 export function useAddCashMovement() {
-  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -192,12 +148,11 @@ export function useAddCashMovement() {
       amount: number;
       description?: string;
     }) => {
-      const { error } = await supabase.from("cash_movements").insert({
-        cash_register_id: registerId,
-        type,
-        amount,
-        description,
-        created_by: user?.id,
+      const { error } = await (supabase.rpc as any)("add_cash_movement", {
+        _register_id: registerId,
+        _type: type,
+        _amount: amount,
+        _description: description ?? null,
       });
 
       if (error) throw error;

@@ -52,13 +52,12 @@ serve(async (req) => {
     {
       const svc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
       const uid = String(claimsData.claims.sub);
-      const [{ data: dev }, { data: access }, { data: a }, { data: m }] = await Promise.all([
-        svc.rpc("is_developer", { _user_id: uid }),
-        svc.rpc("has_unit_access", { _user_id: uid, _unit_id: unitId }),
-        svc.rpc("has_role", { _user_id: uid, _role: "admin" }),
-        svc.rpc("has_role", { _user_id: uid, _role: "manager" }),
-      ]);
-      if (!dev && !(access && (a || m))) {
+      const { data: canManage, error: permErr } = await svc.rpc("has_unit_role", {
+        _user_id: uid,
+        _unit_id: unitId,
+        _roles: ["admin", "manager"],
+      });
+      if (permErr || canManage !== true) {
         return new Response(JSON.stringify({ success: false, error: "Sem permissão para esta unidade" }),
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
@@ -78,19 +77,47 @@ serve(async (req) => {
       );
     }
 
-    // Clean up API URL (remove trailing slash if present)
-    const cleanApiUrl = apiUrl.replace(/\/+$/, "");
-    const endpoint = `${cleanApiUrl}/instance/connectionState/${instanceName}`;
+    // Proteção SSRF: mesma allowlist de hosts do whatsapp-connect + HTTPS + sem redirect
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(apiUrl);
+    } catch {
+      return new Response(JSON.stringify({ success: false, error: "URL da Evolution API inválida" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    const evoUrl = Deno.env.get("EVOLUTION_SERVER_URL") ?? "";
+    let evoHost = "";
+    try { evoHost = evoUrl ? new URL(evoUrl).hostname : ""; } catch { /* ignore */ }
+    const allowedHosts = [
+      evoHost,
+      ...(Deno.env.get("EVOLUTION_ALLOWED_HOSTS") ?? "").split(",").map((h) => h.trim()),
+    ].filter(Boolean);
 
-    console.log("Testing connection to:", endpoint);
+    if (parsedUrl.protocol !== "https:" || !allowedHosts.includes(parsedUrl.hostname)) {
+      return new Response(JSON.stringify({ success: false, error: "Host da Evolution API não permitido" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
 
-    // Make request to Evolution API
-    const response = await fetch(endpoint, {
-      method: "GET",
-      headers: {
-        apikey: apiToken,
-      },
-    });
+    const cleanApiUrl = parsedUrl.origin + parsedUrl.pathname.replace(/\/+$/, "");
+    const endpoint = `${cleanApiUrl}/instance/connectionState/${encodeURIComponent(instanceName)}`;
+
+    console.log("Testing connection to:", parsedUrl.hostname);
+
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 10000);
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "GET",
+        headers: {
+          apikey: apiToken,
+        },
+        redirect: "manual",
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     const responseText = await response.text();
     console.log("Evolution API response status:", response.status);

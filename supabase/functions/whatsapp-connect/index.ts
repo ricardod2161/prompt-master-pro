@@ -38,14 +38,19 @@ Deno.serve(async (req) => {
   const userId = userData.user.id;
 
 
-  // Administrative permission on the selected unit (same rule as the settings RLS).
-  const [{ data: isDev }, { data: hasAccess }, { data: roles }] = await Promise.all([
-    admin.rpc("is_developer", { _user_id: userId }),
-    admin.rpc("has_unit_access", { _user_id: userId, _unit_id: unitId }),
-    admin.from("user_roles").select("role").eq("user_id", userId),
-  ]);
-  const isAdmin = (roles ?? []).some((r: { role: string }) => r.role === "admin" || r.role === "manager");
-  if (!isDev && !(hasAccess && isAdmin)) return json(403, { success: false, code: "FORBIDDEN", error: "Somente o administrador ou gerente da unidade pode gerenciar o WhatsApp." });
+  // Permissão administrativa NA unidade selecionada (mesma regra da RLS de whatsapp_settings)
+  const { data: canManage, error: permErr } = await admin.rpc("has_unit_role", {
+    _user_id: userId,
+    _unit_id: unitId,
+    _roles: ["admin", "manager"],
+  });
+  if (permErr || canManage !== true) {
+    return json(403, {
+      success: false,
+      code: "FORBIDDEN",
+      error: "Somente o administrador ou gerente da unidade pode gerenciar o WhatsApp.",
+    });
+  }
 
   if (action !== "status") {
     const { data: allowed } = await admin.rpc("hit_rate_limit", {

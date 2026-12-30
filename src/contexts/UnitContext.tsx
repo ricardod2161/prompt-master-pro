@@ -23,7 +23,7 @@ interface UnitContextType {
 const UnitContext = createContext<UnitContextType | undefined>(undefined);
 
 export function UnitProvider({ children }: { children: ReactNode }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, checkSubscription } = useAuth();
   const queryClient = useQueryClient();
   const [selectedUnit, setSelectedUnitState] = useState<Unit | null>(null);
   const [restoreAttempted, setRestoreAttempted] = useState(false);
@@ -92,6 +92,9 @@ export function UnitProvider({ children }: { children: ReactNode }) {
       localStorage.setItem("selectedUnitId", unit.id);
     } else {
       localStorage.removeItem("selectedUnitId");
+    }
+    if (user) {
+      void checkSubscription();
     }
   };
 

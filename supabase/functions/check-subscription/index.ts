@@ -112,13 +112,28 @@ serve(async (req) => {
       });
     }
 
-    // 3. Item 9: Inherit active subscription of any authorized unit's owner/admin (for employees: waiter, cashier, manager)
+    // 3. Controle de assinatura por unidade (P0-2):
+    // Se unitId for informado, avalia exclusivamente o dono daquela unidade (nunca vaza acesso de outro restaurante).
+    // Sem unitId, não permite que um dono de unidade vencida herde plano de outro restaurante onde é apenas staff.
+    const reqBody = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+    const requestedUnitId = typeof reqBody?.unitId === "string" && /^[0-9a-f-]{36}$/i.test(reqBody.unitId)
+      ? reqBody.unitId
+      : null;
+
     const { data: myUnits } = await serviceClient
       .from("user_units")
-      .select("unit_id")
+      .select("unit_id, is_owner")
       .eq("user_id", userId);
 
-    const unitIds = (myUnits ?? []).map((u: { unit_id: string }) => u.unit_id).filter(Boolean);
+    const rows = (myUnits ?? []) as Array<{ unit_id: string; is_owner: boolean }>;
+    const ownsAnyUnit = rows.some((u) => u.is_owner === true);
+    const eligibleRows = requestedUnitId
+      ? rows.filter((u) => u.unit_id === requestedUnitId && !u.is_owner)
+      : ownsAnyUnit
+        ? []
+        : rows.filter((u) => !u.is_owner);
+
+    const unitIds = eligibleRows.map((u) => u.unit_id).filter(Boolean);
     if (unitIds.length > 0) {
       const { data: unitMembers } = await serviceClient
         .from("user_units")

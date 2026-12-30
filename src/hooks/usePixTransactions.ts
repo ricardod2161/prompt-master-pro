@@ -86,13 +86,10 @@ export function usePixTransactions(filters?: {
 
   const confirmMutation = useMutation({
     mutationFn: async (transactionId: string) => {
-      const { error } = await supabase
-        .from("pix_transactions")
-        .update({
-          status: "confirmed",
-          confirmed_at: new Date().toISOString(),
-        })
-        .eq("id", transactionId);
+      const { error } = await (supabase.rpc as any)("update_pix_transaction_status", {
+        _transaction_id: transactionId,
+        _next_status: "confirmed",
+      });
 
       if (error) throw error;
     },
@@ -107,10 +104,10 @@ export function usePixTransactions(filters?: {
 
   const cancelMutation = useMutation({
     mutationFn: async (transactionId: string) => {
-      const { error } = await supabase
-        .from("pix_transactions")
-        .update({ status: "cancelled" })
-        .eq("id", transactionId);
+      const { error } = await (supabase.rpc as any)("update_pix_transaction_status", {
+        _transaction_id: transactionId,
+        _next_status: "cancelled",
+      });
 
       if (error) throw error;
     },

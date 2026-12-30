@@ -1,14 +1,12 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { chatWithFallback } from "../_shared/ai-with-fallback.ts";
+import { reserveAISystem, finalizeAIReservation, refundAIReservation } from "../_shared/ai-wallet.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
-
-import { reserveAISystem, finalizeAIReservation, refundAIReservation } from "../_shared/ai-wallet.ts";
 
 async function transcribeAudio(base64Audio: string, mimetype: string, userId?: string, unitId?: string): Promise<string | null> {
   const openaiKey = Deno.env.get("OPENAI_API_KEY");
@@ -152,17 +150,58 @@ serve(async (req) => {
       });
     }
 
-    // Verify user has access to this unit
-    const { data: unitAccess } = await userClient
-      .from("user_units")
-      .select("id")
-      .eq("unit_id", log.unit_id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (!unitAccess) {
+    // Verificar papel administrativo NA unidade do log (nunca qualquer membro)
+    const { data: canManage, error: permErr } = await serviceClient.rpc("has_unit_role", {
+      _user_id: user.id,
+      _unit_id: log.unit_id,
+      _roles: ["admin", "manager"],
+    });
+    if (permErr || canManage !== true) {
       return new Response(JSON.stringify({ error: "Forbidden" }), {
         status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Validar que conversa (e mensagem, se existir) pertencem à mesma unidade do log
+    if (log.conversation_id) {
+      const { data: conv } = await serviceClient
+        .from("whatsapp_conversations")
+        .select("id, unit_id")
+        .eq("id", log.conversation_id)
+        .maybeSingle();
+      if (!conv || conv.unit_id !== log.unit_id) {
+        return new Response(JSON.stringify({ error: "Inconsistência de unidade na conversa." }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (log.message_id) {
+        const { data: msg } = await serviceClient
+          .from("whatsapp_messages")
+          .select("id")
+          .eq("conversation_id", log.conversation_id)
+          .eq("message_id", log.message_id)
+          .maybeSingle();
+        if (!msg) {
+          return new Response(JSON.stringify({ error: "Mensagem não pertence à conversa informada." }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
+    }
+
+    // Rate limit específico por usuário para reprocessamento de áudio (P1-14)
+    const { data: withinLimit, error: rlErr } = await serviceClient.rpc("hit_rate_limit", {
+      _bucket: "retry-audio-transcription",
+      _key: user.id,
+      _limit: 20,
+      _window_seconds: 3600,
+    });
+    if (rlErr || withinLimit === false) {
+      return new Response(JSON.stringify({ error: "Limite de retentativas atingido. Tente mais tarde." }), {
+        status: 429,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -191,10 +230,12 @@ serve(async (req) => {
       .update({ status: "retried", updated_at: new Date().toISOString() })
       .eq("id", log_id);
 
-    // Attempt transcription
+    // Attempt transcription (vinculando reserva de IA ao usuário e unidade)
     const transcription = await transcribeAudio(
       log.audio_base64,
-      log.mimetype || "audio/ogg"
+      log.mimetype || "audio/ogg",
+      user.id,
+      log.unit_id
     );
 
     if (transcription) {

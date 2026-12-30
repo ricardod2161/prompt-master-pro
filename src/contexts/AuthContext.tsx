@@ -88,7 +88,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const { data, error } = await supabase.functions.invoke('check-subscription');
+      const activeUnitId = typeof window !== "undefined" ? localStorage.getItem("selectedUnitId") : null;
+      const { data, error } = await supabase.functions.invoke('check-subscription', {
+        body: activeUnitId ? { unitId: activeUnitId } : {},
+      });
 
       if (error) {
         console.error('Error checking subscription:', error);

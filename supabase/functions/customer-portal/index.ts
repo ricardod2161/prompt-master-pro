@@ -67,7 +67,7 @@ serve(async (req) => {
     const headers = { access_token: asaasKey, "Content-Type": "application/json" };
 
     if (action === "cancel") {
-      if (plan.cancel_at_period_end) {
+      if (plan.cancel_at_period_end || plan.status === "canceled") {
         return json({
           canceled: true,
           cancelAtPeriodEnd: true,
@@ -76,32 +76,71 @@ serve(async (req) => {
         });
       }
 
-      const delRes = await fetch(`${baseUrl}/subscriptions/${plan.asaas_subscription_id}`, {
-        method: "DELETE",
-        headers,
+      const lockId = crypto.randomUUID();
+      const { data: lockData, error: lockErr } = await admin.rpc("asaas_claim_checkout_lock", {
+        _user_id: userId,
+        _lock_id: lockId,
+        _ttl_seconds: 45,
       });
-      const delBody = await delRes.json().catch(() => ({}));
-      const confirmed = delRes.ok && (delBody?.deleted === true || delRes.status === 200 || delRes.status === 204);
-      if (!confirmed) {
-        console.error("[CUSTOMER-PORTAL] Asaas cancel failed:", delRes.status, delBody);
-        return json({ error: "Não foi possível confirmar o cancelamento no Asaas. Tente novamente ou fale com o suporte." }, 502);
+      if (lockErr) return json({ error: "Erro ao iniciar cancelamento com segurança." }, 500);
+      if ((lockData as { result?: string } | null)?.result === "busy") {
+        return json({ error: "Já existe uma operação de assinatura em andamento. Aguarde alguns segundos.", code: "SUBSCRIPTION_BUSY" }, 409);
       }
 
-      const periodStillValid = Boolean(plan.current_period_end && new Date(plan.current_period_end).getTime() > Date.now());
-      await admin.from("owner_plans").update({
-        cancel_at_period_end: true,
-        status: periodStillValid ? plan.status : "canceled",
-        updated_at: new Date().toISOString(),
-      }).eq("user_id", userId);
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15_000);
+        let delRes: Response;
+        try {
+          delRes = await fetch(`${baseUrl}/subscriptions/${plan.asaas_subscription_id}`, {
+            method: "DELETE",
+            headers,
+            signal: ctrl.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+        const delBody = await delRes.json().catch(() => ({}));
+        // 404 no Asaas indica que a assinatura já foi removida anteriormente (idempotente)
+        const confirmed = (delRes.ok && (delBody?.deleted === true || delRes.status === 200 || delRes.status === 204)) || delRes.status === 404;
+        if (!confirmed) {
+          console.error("[CUSTOMER-PORTAL] Asaas cancel failed:", delRes.status, delBody);
+          return json({ error: "Não foi possível confirmar o cancelamento no Asaas. Tente novamente ou fale com o suporte." }, 502);
+        }
 
-      return json({
-        canceled: true,
-        cancelAtPeriodEnd: true,
-        accessUntil: plan.current_period_end,
-        message: periodStillValid
-          ? "Renovação cancelada com sucesso. Seu acesso continua liberado até o fim do período atual."
-          : "Assinatura cancelada com sucesso.",
-      });
+        const isDelinquent = plan.status === "past_due" || plan.status === "incomplete";
+        const periodStillValid =
+          !isDelinquent &&
+          Boolean(plan.current_period_end && new Date(plan.current_period_end).getTime() > Date.now());
+        const nowIso = new Date().toISOString();
+
+        const { error: updErr } = await admin.from("owner_plans").update({
+          cancel_at_period_end: true,
+          status: periodStillValid ? plan.status : "canceled",
+          current_period_end: isDelinquent ? nowIso : plan.current_period_end,
+          updated_at: nowIso,
+        }).eq("user_id", userId);
+
+        if (updErr) {
+          console.error("[CUSTOMER-PORTAL] DB cancel persistence failed:", updErr);
+          return json({ error: "Cancelamento confirmado no Asaas, mas falhou ao atualizar o banco local. Recarregue em instantes." }, 500);
+        }
+
+        return json({
+          canceled: true,
+          cancelAtPeriodEnd: true,
+          accessUntil: isDelinquent ? nowIso : plan.current_period_end,
+          message: periodStillValid
+            ? "Renovação cancelada com sucesso. Seu acesso continua liberado até o fim do período atual."
+            : "Assinatura cancelada com sucesso.",
+        });
+      } finally {
+        try {
+          await admin.rpc("asaas_release_checkout_lock", { _user_id: userId, _lock_id: lockId });
+        } catch (relErr) {
+          console.error("[CUSTOMER-PORTAL] lock release error:", relErr);
+        }
+      }
     }
 
     const payRes = await fetch(`${baseUrl}/subscriptions/${plan.asaas_subscription_id}/payments?limit=1`, { headers });

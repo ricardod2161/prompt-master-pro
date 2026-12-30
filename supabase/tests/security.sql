@@ -57,3 +57,23 @@ insert into owner_plans(user_id,tier,status,asaas_customer_id,asaas_subscription
  values ('00000000-0000-0000-0000-00000000000a','pro','past_due','c1','s1', now() + interval '20 days');
 select asaas_apply_webhook_event('e1','SUBSCRIPTION_DELETED',null,'s1','c1','00000000-0000-0000-0000-00000000000a','pro',0,'canceled',null,now());
 select t_ok((select current_period_end <= now() from owner_plans where asaas_subscription_id='s1'), 'inadimplente não recupera acesso');
+
+-- Sprint Final: order_payments, decide_bill_payment, pix_transactions, cash_registers, estoque e máquina de estados
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t_denied('insert into order_payments(order_id,method,amount,confirmed_at) select id,''cash'',50,now() from orders limit 1');
+select t_denied('insert into cash_registers(unit_id,initial_amount,opened_by) values (''11111111-1111-1111-1111-111111111111'',100,''00000000-0000-0000-0000-00000000000a'')');
+select t_denied('insert into pix_transactions(unit_id,transaction_id,pix_code,amount,status,expires_at) values (''11111111-1111-1111-1111-111111111111'',''tx1'',''code'',10,''pending'',now()+interval ''1 hour'')');
+
+-- Garçom não aprova bill_payment nem altera estoque
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select t_denied('select decide_bill_payment(gen_random_uuid(), true)');
+select t_denied('insert into inventory_items(unit_id,name,unit_measure,current_stock,min_stock) values (''11111111-1111-1111-1111-111111111111'',''Farinha'',''kg'',10,2)');
+
+-- Pedido concluído não pode ser reaberto
+reset role;
+update orders set status = 'completed' where id = (select id from orders where status = 'ready' limit 1);
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t_denied('update orders set status = ''pending'' where status = ''completed''');
+reset role;

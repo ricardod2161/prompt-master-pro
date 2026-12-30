@@ -1,6 +1,16 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { newSubscriptionTerms, reconciledStatus as statusFromPayments } from "../_shared/asaas-billing.ts";
+import { newSubscriptionTerms, parseExtraUnits, reconciledStatus as statusFromPayments } from "../_shared/asaas-billing.ts";
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 15_000): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -87,7 +97,10 @@ serve(async (req) => {
     }
     lockClaimed = true;
 
-    const extraUnits = Math.max(0, Math.min(20, Number(body?.extraUnits ?? 0) || 0));
+    const extraUnits = parseExtraUnits(body?.extraUnits);
+    if (extraUnits === null) {
+      return json({ error: "Quantidade de unidades extras inválida (use um número inteiro entre 0 e 20).", code: "INVALID_EXTRA_UNITS" }, 400);
+    }
     const totalValue = tierInfo.value + extraUnits * EXTRA_UNIT_PRICE;
     let cpfCnpj = typeof body?.cpfCnpj === "string" ? body.cpfCnpj.replace(/\D/g, "") : "";
     const billingType = ["PIX", "CREDIT_CARD", "BOLETO", "UNDEFINED"].includes(String(body?.billingType || "").toUpperCase())
@@ -99,7 +112,7 @@ serve(async (req) => {
 
     const { data: existingPlan, error: planReadErr } = await admin
       .from("owner_plans")
-      .select("tier, status, asaas_customer_id, asaas_subscription_id, current_period_end")
+      .select("tier, status, cancel_at_period_end, asaas_customer_id, asaas_subscription_id, current_period_end, asaas_pending_attempt_id, asaas_pending_attempt_at")
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -108,7 +121,11 @@ serve(async (req) => {
       return json({ error: "Erro ao verificar assinatura atual." }, 500);
     }
 
-    if (existingPlan?.asaas_subscription_id && (existingPlan.status === "active" || existingPlan.status === "trialing")) {
+    if (
+      existingPlan?.asaas_subscription_id &&
+      !existingPlan.cancel_at_period_end &&
+      (existingPlan.status === "active" || existingPlan.status === "trialing")
+    ) {
       const notExpired = !existingPlan.current_period_end || new Date(existingPlan.current_period_end).getTime() > Date.now();
       if (notExpired) {
         if (existingPlan.status === "active") {
@@ -314,21 +331,25 @@ serve(async (req) => {
         const nextDue = validMatch.nextDueDate
           ? new Date(`${String(validMatch.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
           : null;
-        // Só pagamento confirmado estende o período; inadimplente não ganha data futura.
+        // Só pagamento confirmado sem estorno/chargeback/vencimento estende o período.
         const reconEnd = paymentStatus === "active"
           ? nextDue
-          : paymentStatus === "past_due" ? new Date().toISOString() : terms.periodEnd;
+          : (paymentStatus === "past_due" || paymentStatus === "canceled")
+            ? new Date().toISOString()
+            : terms.periodEnd;
 
         const { error: reconUpsertErr } = await admin.from("owner_plans").upsert({
           user_id: user.id,
           tier: parsedRef.refTier,
           status: reconciledStatus,
-          cancel_at_period_end: false,
+          cancel_at_period_end: reconciledStatus === "canceled",
           extra_units: parsedRef.refExtra,
           billing_provider: "asaas",
           asaas_customer_id: customerId,
           asaas_subscription_id: validMatch.id,
           current_period_end: reconEnd,
+          asaas_pending_attempt_id: null,
+          asaas_pending_attempt_at: null,
           updated_at: new Date().toISOString(),
         }, { onConflict: "user_id" });
 
@@ -375,21 +396,52 @@ serve(async (req) => {
     const nextDueDate = terms.nextDueDate;
     const description = extraUnits > 0 ? `${tierInfo.name} + ${extraUnits} unidade(s) extra` : tierInfo.name;
 
-    const subRes = await fetch(`${baseUrl}/subscriptions`, {
-      method: "POST",
-      headers: asaasHeaders,
-      body: JSON.stringify({
-        customer: customerId,
-        billingType,
-        value: totalValue,
-        nextDueDate,
-        cycle: "MONTHLY",
-        description,
-        externalReference: `${user.id}|${tier}|${extraUnits}`,
-      }),
-    });
-    const subData = await subRes.json();
+    // Registra tentativa persistente antes da chamada externa (sobrevive à expiração do lock)
+    const attemptNow = new Date().toISOString();
+    const { error: attemptErr } = await admin.from("owner_plans").upsert({
+      user_id: user.id,
+      tier: existingPlan?.tier ?? tier,
+      status: existingPlan?.status ?? "incomplete",
+      billing_provider: "asaas",
+      asaas_customer_id: customerId,
+      asaas_pending_attempt_id: lockId,
+      asaas_pending_attempt_at: attemptNow,
+      updated_at: attemptNow,
+    }, { onConflict: "user_id" });
+    if (attemptErr) {
+      console.error("[ASAAS-CHECKOUT] pending attempt persist failed:", attemptErr);
+      return json({ error: "Não foi possível iniciar o registro da assinatura com segurança.", code: "ATTEMPT_PERSIST_FAILED" }, 500);
+    }
+
+    let subRes: Response;
+    try {
+      subRes = await fetchWithTimeout(`${baseUrl}/subscriptions`, {
+        method: "POST",
+        headers: asaasHeaders,
+        body: JSON.stringify({
+          customer: customerId,
+          billingType,
+          value: totalValue,
+          nextDueDate,
+          cycle: "MONTHLY",
+          description,
+          externalReference: `${user.id}|${tier}|${extraUnits}`,
+        }),
+      }, 15_000);
+    } catch (subNetErr) {
+      console.error("[ASAAS-CHECKOUT] create subscription timeout/network error:", subNetErr);
+      return json({
+        error: "Tempo limite excedido ao comunicar com o Asaas. Aguarde e tente novamente para conciliar automaticamente sem duplicar cobrança.",
+        code: "SUBSCRIPTION_CREATE_TIMEOUT",
+      }, 504);
+    }
+    const subData = await subRes.json().catch(() => null);
     if (!subRes.ok || !subData?.id) {
+      await admin.from("owner_plans").update({
+        asaas_pending_attempt_id: null,
+        asaas_pending_attempt_at: null,
+        updated_at: new Date().toISOString(),
+      }).eq("user_id", user.id).eq("asaas_pending_attempt_id", lockId);
       console.error("[ASAAS-CHECKOUT] create subscription failed:", subData);
       return json({ error: subData?.errors?.[0]?.description || "Erro ao criar assinatura no Asaas." }, 400);
     }
@@ -404,6 +456,8 @@ serve(async (req) => {
       asaas_customer_id: customerId,
       asaas_subscription_id: subData.id,
       current_period_end: terms.periodEnd,
+      asaas_pending_attempt_id: null,
+      asaas_pending_attempt_at: null,
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
 

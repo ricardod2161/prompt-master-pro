@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { denyAiTool } from "../_shared/ai-access.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -29,24 +30,10 @@ serve(async (req) => {
     });
   }
 
-  try {
-    const admin = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    );
-    const { data: allowed } = await admin.rpc("hit_rate_limit", {
-      _bucket: "elevenlabs-tts-preview",
-      _key: userId,
-      _limit: 10,
-      _window_seconds: 3600,
-    });
-    if (allowed === false) {
-      return new Response(
-        JSON.stringify({ error: 'Limite de previews de voz atingido. Aguarde antes de tentar novamente.' }),
-        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
+  const denied = await denyAiTool(userId, "elevenlabs-tts-preview", corsHeaders, 10);
+  if (denied) return denied;
 
+  try {
     const { voiceId, elevenlabs_api_key } = await req.json();
 
     if (!voiceId || typeof voiceId !== 'string' || voiceId.length > 64) {

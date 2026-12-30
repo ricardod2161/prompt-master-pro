@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { newSubscriptionTerms, reconciledStatus, paymentMatchesPlan } from "../../supabase/functions/_shared/asaas-billing";
+import { newSubscriptionTerms, reconciledStatus, paymentMatchesPlan, parseExtraUnits } from "../../supabase/functions/_shared/asaas-billing";
 
 const now = Date.parse("2026-12-30T12:00:00Z");
 const old = "2026-01-01T00:00:00Z";
@@ -18,12 +18,25 @@ describe("cobrança Asaas", () => {
     const t = newSubscriptionTerms({ accountCreatedAt: old, plan: { status: "canceled", current_period_end: "2027-01-15T23:59:59Z" }, now });
     expect(t.nextDueDate).toBe("2027-01-15");
   });
-  it("fatura vencida vence qualquer pagamento antigo", () => {
+  it("fatura vencida, chargeback ou estorno vencem qualquer pagamento histórico", () => {
     expect(reconciledStatus([{ status: "RECEIVED" }, { status: "OVERDUE" }])).toBe("past_due");
+    expect(reconciledStatus([{ status: "CONFIRMED" }, { status: "CHARGEBACK_REQUESTED" }])).toBe("past_due");
+    expect(reconciledStatus([{ status: "RECEIVED" }, { status: "REFUNDED" }])).toBe("canceled");
     expect(reconciledStatus([{ status: "PENDING" }])).toBeNull();
   });
   it("aceita juros usando originalValue", () => {
     expect(paymentMatchesPlan({ value: 101.5, originalValue: 99 }, 99)).toBe(true);
     expect(paymentMatchesPlan({ value: 1 }, 99)).toBe(false);
+  });
+  it("valida extraUnits como inteiro estrito entre 0 e 20", () => {
+    expect(parseExtraUnits(undefined)).toBe(0);
+    expect(parseExtraUnits(0)).toBe(0);
+    expect(parseExtraUnits(3)).toBe(3);
+    expect(parseExtraUnits("5")).toBe(5);
+    expect(parseExtraUnits(1.5)).toBeNull();
+    expect(parseExtraUnits(-1)).toBeNull();
+    expect(parseExtraUnits(21)).toBeNull();
+    expect(parseExtraUnits("2.5")).toBeNull();
+    expect(parseExtraUnits(true)).toBeNull();
   });
 });

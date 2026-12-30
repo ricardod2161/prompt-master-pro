@@ -76,19 +76,19 @@ jobs:
     name: Live QA security suite
     runs-on: ubuntu-latest
     env:
+      QA_ACCESS_TOKEN: ${{ secrets.QA_ACCESS_TOKEN }}
       QA_OPERATOR_EMAIL: ${{ secrets.QA_OPERATOR_EMAIL }}
       QA_OPERATOR_PASSWORD: ${{ secrets.QA_OPERATOR_PASSWORD }}
       QA_STAFF_ACCESS_TOKEN: ${{ secrets.QA_STAFF_ACCESS_TOKEN }}
     steps:
-      - name: Warn when secrets are missing
-        if: env.QA_OPERATOR_EMAIL == ''
-        run: echo "::warning::Suite de segurança NÃO executada (secrets QA ausentes). Não considerar aprovada."
+      - name: Fail when required QA secrets are missing
+        if: env.QA_OPERATOR_EMAIL == '' || env.QA_OPERATOR_PASSWORD == '' || env.QA_STAFF_ACCESS_TOKEN == '' || env.QA_ACCESS_TOKEN == ''
+        run: |
+          echo "::error::Suíte obrigatória de segurança não pode rodar sem os secrets QA_ACCESS_TOKEN, QA_OPERATOR_EMAIL, QA_OPERATOR_PASSWORD e QA_STAFF_ACCESS_TOKEN."
+          exit 1
       - uses: actions/checkout@v4
-        if: env.QA_OPERATOR_EMAIL != ''
       - uses: actions/setup-node@v4
-        if: env.QA_OPERATOR_EMAIL != ''
         with:
           node-version: "20"
           cache: "npm"
       - run: npm ci && npm run test:security
-        if: env.QA_OPERATOR_EMAIL != ''
