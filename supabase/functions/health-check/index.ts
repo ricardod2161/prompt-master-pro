@@ -88,7 +88,10 @@ serve(async (req) => {
     connectivity.stripe = await probe("https://api.stripe.com/v1/account", {
       Authorization: `Bearer ${Deno.env.get("STRIPE_SECRET_KEY")}`,
     });
-  } else connectivity.stripe = "not_configured";
+  } else {
+    // Stripe foi substituído pelo Asaas — ausência é o comportamento esperado
+    connectivity.stripe = "disabled_legacy";
+  }
 
   if (secrets.OPENAI_API_KEY) {
     connectivity.openai = await probe("https://api.openai.com/v1/models", {
@@ -104,6 +107,8 @@ serve(async (req) => {
 
   return json({
     checked_at: new Date().toISOString(),
+    billing_provider: "asaas",
+    asaas_environment: (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase(),
     secrets,
     connectivity,
     functions: FUNCTIONS,
