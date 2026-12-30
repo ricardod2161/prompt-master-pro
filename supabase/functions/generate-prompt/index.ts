@@ -190,8 +190,7 @@ serve(async (req) => {
       );
     }
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
+    if (!Deno.env.get("LOVABLE_API_KEY") && !Deno.env.get("OPENAI_API_KEY")) {
       return new Response(
         JSON.stringify({ error: "Configuração de IA não encontrada." }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }

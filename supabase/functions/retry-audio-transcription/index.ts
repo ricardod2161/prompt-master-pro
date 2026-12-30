@@ -8,14 +8,28 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-async function transcribeAudio(base64Audio: string, mimetype: string): Promise<string | null> {
-  try {
-    const lovableApiKey = Deno.env.get("LOVABLE_API_KEY");
-    if (!lovableApiKey) {
-      console.error("LOVABLE_API_KEY not configured");
-      return null;
-    }
+import { reserveAISystem, finalizeAIReservation, refundAIReservation } from "../_shared/ai-wallet.ts";
 
+async function transcribeAudio(base64Audio: string, mimetype: string, userId?: string, unitId?: string): Promise<string | null> {
+  const openaiKey = Deno.env.get("OPENAI_API_KEY");
+  const lovableApiKey = Deno.env.get("LOVABLE_API_KEY");
+  if (!openaiKey && !lovableApiKey) {
+    console.error("Neither OPENAI_API_KEY nor LOVABLE_API_KEY configured");
+    return null;
+  }
+
+  const res = await reserveAISystem({
+    systemSlug: "whatsapp",
+    amount: 1,
+    model: openaiKey ? "whisper-1" : "lovable-transcribe",
+    userId,
+    unitId,
+    metadata: { function: "retry-audio-transcription" },
+  });
+  if (!res.ok) return null;
+
+  const t0 = Date.now();
+  try {
     const mimeToExt: Record<string, string> = {
       "audio/ogg": "ogg",
       "audio/ogg; codecs=opus": "ogg",
@@ -24,58 +38,61 @@ async function transcribeAudio(base64Audio: string, mimetype: string): Promise<s
       "audio/webm": "webm",
       "audio/wav": "wav",
     };
-
     const ext = mimeToExt[mimetype] || "ogg";
-    const dataUrl = `data:${mimetype};base64,${base64Audio}`;
 
-    const response = await fetch("https://router.lovable.app/api/v1/transcribe", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${lovableApiKey}`,
-      },
-      body: JSON.stringify({
-        audio: dataUrl,
-        format: ext,
-        language: "pt",
-      }),
-    });
-
-    if (!response.ok) {
-      // Fallback: use Gemini vision para transcrever áudio via chatWithFallback
-      try {
-        const result = await chatWithFallback({
-          functionName: "retry-audio-transcription",
-          systemSlug: "whatsapp",
-          preferredModel: "google/gemini-2.5-flash",
-          openaiFallbackModel: "gpt-4o-mini",
-          disableFallback: true, // multimodal via image_url não é compatível com fallback OpenAI
-          maxTokens: 500,
-          messages: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: "Transcreva com precisão o áudio abaixo. Retorne APENAS a transcrição, sem explicações adicionais. Se não conseguir transcrever, retorne null.",
-                },
-                { type: "image_url", image_url: { url: dataUrl } },
-              ] as any,
-            },
-          ],
-        });
-        const text = (result.text || "").trim();
-        return text && text !== "null" ? text : null;
-      } catch (e) {
-        console.error("Gemini fallback transcription failed:", e);
-        return null;
+    if (openaiKey) {
+      const bin = Uint8Array.from(atob(base64Audio), (c) => c.charCodeAt(0));
+      const form = new FormData();
+      form.append("file", new Blob([bin], { type: mimetype || "audio/ogg" }), `audio.${ext}`);
+      form.append("model", "whisper-1");
+      form.append("language", "pt");
+      const oaiRes = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${openaiKey}` },
+        body: form,
+      });
+      if (oaiRes.ok) {
+        const oaiData = await oaiRes.json();
+        const text = (oaiData.text || "").trim();
+        if (text) {
+          await finalizeAIReservation({
+            reservationId: res.reservationId,
+            model: "whisper-1",
+            responseMs: Date.now() - t0,
+            costUsd: 0.006,
+            metadata: { function: "retry-audio-transcription", provider: "openai" },
+          });
+          return text;
+        }
       }
     }
 
-    const data = await response.json();
-    return data.text || null;
+    if (lovableApiKey) {
+      const dataUrl = `data:${mimetype};base64,${base64Audio}`;
+      const response = await fetch("https://router.lovable.app/api/v1/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${lovableApiKey}` },
+        body: JSON.stringify({ audio: dataUrl, format: ext, language: "pt" }),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data.text) {
+          await finalizeAIReservation({
+            reservationId: res.reservationId,
+            model: "lovable-transcribe",
+            responseMs: Date.now() - t0,
+            metadata: { function: "retry-audio-transcription", provider: "lovable" },
+          });
+          return data.text;
+        }
+      }
+    }
+
+    await refundAIReservation(res.reservationId, "transcription_failed");
+    return null;
   } catch (error) {
     console.error("Transcription error:", error);
+    await refundAIReservation(res.reservationId, "transcription_exception");
     return null;
   }
 }
