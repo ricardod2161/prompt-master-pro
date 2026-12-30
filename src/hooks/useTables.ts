@@ -186,10 +186,16 @@ export function useDeleteTable() {
       queryClient.refetchQueries({ queryKey: ["tables"] });
       toast({ title: "Mesa removida!" });
     },
-    onError: (error) => {
+    onError: (error: Error) => {
+      const msg = error?.message ?? "";
+      const friendly = msg.includes("TABLE_HAS_OPEN_BILL")
+        ? "Esta mesa possui uma conta aberta. Receba o pagamento ou encerre a conta antes de remover."
+        : msg.includes("foreign key")
+          ? "Não foi possível remover esta mesa porque ela ainda tem pedidos vinculados em aberto."
+          : translateTableError(error);
       toast({
-        title: "Erro ao remover mesa",
-        description: error.message,
+        title: "Não foi possível remover a mesa",
+        description: friendly,
         variant: "destructive",
       });
     },

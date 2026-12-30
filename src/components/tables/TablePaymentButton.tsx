@@ -67,6 +67,26 @@ function Checkout({ tableId, number, sessionId, close, onSettled }: Props & { cl
     for (const key of ["orders","tables","table-bill","bill-payments","pending-bill-payments","confirmed-payments","cash-register","dashboard","reports"])
       void cache.invalidateQueries({queryKey: [key]});
   };
+  const deliverAll = useMutation({
+    retry: false,
+    mutationFn: async () => {
+      if (!bill?.session) throw new Error("NO_OPEN_BILL");
+      const { error } = await supabase
+        .from("orders")
+        .update({ status: "delivered" })
+        .eq("session_id", bill.session)
+        .in("status", ["pending", "preparing", "ready"]);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      refresh();
+      toast({ title: "Pedidos marcados como entregues", description: "Agora você já pode registrar o pagamento da mesa." });
+      resetRequest(crypto.randomUUID());
+    },
+    onError: () => {
+      toast({ title: "Não foi possível marcar como entregue", description: "Tente novamente ou finalize os pedidos pela tela de Pedidos.", variant: "destructive" });
+    },
+  });
   const payment = useMutation({
     retry: false,
     mutationFn: async () => {
@@ -106,7 +126,20 @@ function Checkout({ tableId, number, sessionId, close, onSettled }: Props & { cl
           <div className="flex justify-between">Já recebido <span>{money(bill.paid)}</span></div>
           <div className="flex justify-between font-bold text-lg">Saldo <span>{money(due)}</span></div>
         </div>
-        {blocked ? <p role="alert">{blocked}</p> :
+        {blocked ? (
+          <div className="space-y-3">
+            <p role="alert">{blocked}</p>
+            {bill.allowed && bill.pending === 0 && !bill.ready && due > 0 && (
+              <Button
+                className="w-full"
+                disabled={deliverAll.isPending}
+                onClick={() => deliverAll.mutate()}
+              >
+                {deliverAll.isPending ? "Finalizando entregas…" : "Marcar pedidos como entregues"}
+              </Button>
+            )}
+          </div>
+        ) :
           <fieldset className="space-y-3" disabled={busy || payment.isError}>
             <legend className="font-medium text-sm">Forma de pagamento</legend>
             <div className="grid grid-cols-2 gap-2">

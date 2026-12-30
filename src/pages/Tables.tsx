@@ -223,10 +223,14 @@ function TableCard({
                   config.bgColor,
                   "border-current/40"
                 )}
-                title="Clique para alterar o status da mesa"
+                title={ordersCount > 0 ? "Clique para ver a conta da mesa" : "Clique para alterar o status da mesa"}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onToggleStatus();
+                  if (ordersCount > 0) {
+                    onViewBill();
+                  } else {
+                    onToggleStatus();
+                  }
                 }}
               >
                 {config.label}
@@ -436,7 +440,7 @@ function TableCard({
                     {ordersCount > 0 && (
                       <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
                         ⚠️ Esta mesa possui <strong>{ordersCount} pedido{ordersCount > 1 ? "s" : ""} ativo{ordersCount > 1 ? "s" : ""}</strong> no valor total de{" "}
-                        <strong>R$ {totalRevenue.toFixed(2)}</strong>. Os pedidos serão desassociados.
+                        <strong>R$ {totalRevenue.toFixed(2)}</strong>. Receba o pagamento ou encerre a conta antes de remover a mesa.
                       </div>
                     )}
                   </div>
@@ -446,6 +450,7 @@ function TableCard({
                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
                 <AlertDialogAction 
                   onClick={onDelete}
+                  disabled={ordersCount > 0}
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                 >
                   Remover
