@@ -24,7 +24,7 @@ jobs:
         run: npm ci
 
       - name: TypeScript typecheck
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit -p tsconfig.app.json
 
       - name: Unit & regression tests
         run: npm run test
@@ -53,26 +53,42 @@ jobs:
             console.log("OK: owner_plans baseline at index", createIdx, files[createIdx]);
           '
 
-  security-gate:
-    name: Live QA Security Suite (when QA secrets configured)
+  database:
+    name: Rebuild from empty + SQL security tests
     runs-on: ubuntu-latest
-    if: ${{ secrets.QA_OPERATOR_EMAIL != '' && secrets.QA_OPERATOR_PASSWORD != '' && secrets.QA_STAFF_ACCESS_TOKEN != '' }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - run: bash supabase/tests/run.sh
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+  security-gate:
+    name: Live QA security suite
+    runs-on: ubuntu-latest
+    env:
+      QA_OPERATOR_EMAIL: ${{ secrets.QA_OPERATOR_EMAIL }}
+      QA_OPERATOR_PASSWORD: ${{ secrets.QA_OPERATOR_PASSWORD }}
+      QA_STAFF_ACCESS_TOKEN: ${{ secrets.QA_STAFF_ACCESS_TOKEN }}
+    steps:
+      - name: Warn when secrets are missing
+        if: env.QA_OPERATOR_EMAIL == ''
+        run: echo "::warning::Suite de segurança NÃO executada (secrets QA ausentes). Não considerar aprovada."
+      - uses: actions/checkout@v4
+        if: env.QA_OPERATOR_EMAIL != ''
+      - uses: actions/setup-node@v4
+        if: env.QA_OPERATOR_EMAIL != ''
         with:
           node-version: "20"
           cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run live security suite without skips
-        env:
-          QA_OPERATOR_EMAIL: ${{ secrets.QA_OPERATOR_EMAIL }}
-          QA_OPERATOR_PASSWORD: ${{ secrets.QA_OPERATOR_PASSWORD }}
-          QA_STAFF_ACCESS_TOKEN: ${{ secrets.QA_STAFF_ACCESS_TOKEN }}
-        run: npm run test:security
+      - run: npm ci && npm run test:security
+        if: env.QA_OPERATOR_EMAIL != ''

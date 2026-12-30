@@ -8,6 +8,7 @@ const CHUNK_ERROR_PATTERNS = [
   /error loading dynamically imported module/i,
   /chunkloaderror/i,
   /loading chunk [\d\w-]+ failed/i,
+  /unable to preload css/i,
 ];
 
 export function isChunkLoadError(error: unknown): boolean {
@@ -100,8 +101,10 @@ export function installChunkRecovery(): void {
   if (typeof window === "undefined") return;
 
   window.addEventListener("vite:preloadError", (event) => {
-    event.preventDefault();
     if (!hasUnsavedOperationalWork() && canAutoReloadSafely()) {
+      // Só suprime o erro quando a página vai recarregar. Caso contrário o
+      // import() precisa falhar para o ErrorBoundary mostrar "Nova versão".
+      event.preventDefault();
       markAutoReloadAttempt();
       window.location.reload();
       return;

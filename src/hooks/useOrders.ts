@@ -271,7 +271,7 @@ export function useUpdateOrderStatus() {
         .update({ status })
         .eq("id", orderId);
 
-      if (error) throw new Error(error.message.includes("REFUND_REVIEW_REQUIRED") ? "Pedido recebido: registre a devolução do pagamento com o responsável antes de cancelar." : error.message.includes("CANCELLED_ORDER_TERMINAL") ? "Pedido cancelado não pode ser reaberto. Crie um novo pedido." : error.message);
+      if (error) throw new Error(error.message.includes("KITCHEN_STEP_REQUIRED") ? "O pedido ainda está na cozinha. Só gerente ou administrador pode pular essa etapa." : error.message.includes("REFUND_REVIEW_REQUIRED") ? "Pedido recebido: registre a devolução do pagamento com o responsável antes de cancelar." : error.message.includes("CANCELLED_ORDER_TERMINAL") ? "Pedido cancelado não pode ser reaberto. Crie um novo pedido." : error.message);
     },
     onSuccess: () => {
       queryClient.refetchQueries({ queryKey: ["orders"] });

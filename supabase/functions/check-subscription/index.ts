@@ -123,7 +123,8 @@ serve(async (req) => {
       const { data: unitMembers } = await serviceClient
         .from("user_units")
         .select("user_id")
-        .in("unit_id", unitIds);
+        .in("unit_id", unitIds)
+        .eq("is_owner", true);
 
       const memberIds = Array.from(
         new Set((unitMembers ?? []).map((m: { user_id: string }) => m.user_id).filter((id: string) => id && id !== userId)),

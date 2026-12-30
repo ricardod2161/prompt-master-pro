@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { paymentMatchesPlan } from "../_shared/asaas-billing.ts";
 
 const TIER_PRICES: Record<string, number> = { starter: 99, pro: 199 };
 const EXTRA_UNIT_PRICE = 79;
@@ -61,10 +62,13 @@ serve(async (req) => {
   const baseUrl = getAsaasBaseUrl();
   const asaasHeaders = { access_token: asaasKey, "Content-Type": "application/json" };
 
+  const reply = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
   try {
-    const payload = await req.json();
+    const payload = await req.json().catch(() => null);
     const eventType: string = typeof payload?.event === "string" ? payload.event.trim() : "";
-    if (!eventType) return new Response(JSON.stringify({ error: "Invalid event type" }), { status: 400 });
+    if (!eventType) return reply({ received: true, ignored: "INVALID_EVENT" });
 
     const payment = payload?.payment ?? null;
     const subscription = payload?.subscription ?? null;
@@ -73,54 +77,74 @@ serve(async (req) => {
     const subscriptionId: string | null = payment?.subscription ?? subscription?.id ?? null;
     const payloadCustomerId: string | null = payment?.customer ?? subscription?.customer ?? null;
 
-    if (!subscriptionId) {
-      return new Response(JSON.stringify({ error: "Missing authoritative subscription identifier" }), { status: 400 });
-    }
+    // Rejeição permanente: registra para conciliação e responde 200.
+    // O Asaas pausa a fila após 15 respostas diferentes de 200.
+    const reject = async (code: string) => {
+      console.error("[ASAAS-WEBHOOK] rejected:", code, eventType, eventId);
+      const { error } = await admin.from("asaas_webhook_events").upsert({
+        event_id: `rejected:${eventId}`,
+        event_type: eventType,
+        payment_id: payment?.id ?? null,
+        subscription_id: subscriptionId,
+        status: `rejected:${code}`,
+      }, { onConflict: "event_id", ignoreDuplicates: true });
+      return error ? reply({ error: "Ledger write failed" }, 500) : reply({ received: true, ignored: code });
+    };
+
+    if (!subscriptionId) return await reject("NO_SUBSCRIPTION");
+
+    const isCancellation = eventType === "SUBSCRIPTION_DELETED" || eventType === "SUBSCRIPTION_INACTIVATED";
 
     // Verificação autoritativa na API do Asaas no ambiente configurado (Sandbox ou Produção)
     const subRes = await fetch(`${baseUrl}/subscriptions/${encodeURIComponent(subscriptionId)}`, { headers: asaasHeaders });
-    if (!subRes.ok) {
-      console.error("[ASAAS-WEBHOOK] Authoritative subscription lookup failed:", subRes.status, subscriptionId);
-      return new Response(JSON.stringify({ error: "Authoritative subscription verification failed" }), { status: 400 });
+    let authSub: any = null;
+    if (subRes.ok) {
+      authSub = await subRes.json().catch(() => null);
+      if (!authSub) return reply({ error: "Invalid Asaas response" }, 500);
+    } else if (subRes.status === 404 && isCancellation) {
+      // Assinatura já removida: cancela usando apenas o vínculo gravado por nós.
+      const { data: local, error: localErr } = await admin.from("owner_plans")
+        .select("user_id, tier, extra_units, asaas_customer_id")
+        .eq("asaas_subscription_id", subscriptionId).maybeSingle();
+      if (localErr) return reply({ error: "Database read failed" }, 500);
+      if (!local) return await reject("UNKNOWN_SUBSCRIPTION");
+      authSub = {
+        id: subscriptionId, cycle: "MONTHLY", customer: local.asaas_customer_id,
+        externalReference: `${local.user_id}|${local.tier}|${local.extra_units}`,
+        value: TIER_PRICES[local.tier] + local.extra_units * EXTRA_UNIT_PRICE,
+      };
+    } else if (subRes.status === 404) {
+      return await reject("SUBSCRIPTION_NOT_FOUND");
+    } else {
+      // 401/429/5xx: falha temporária ou de configuração. O Asaas deve reenviar.
+      return reply({ error: "Authoritative subscription verification failed" }, 500);
     }
-    const authSub = await subRes.json().catch(() => null);
-    if (!authSub || authSub.id !== subscriptionId || String(authSub.cycle || "").toUpperCase() !== "MONTHLY") {
-      return new Response(JSON.stringify({ error: "Invalid authoritative subscription object or cycle" }), { status: 400 });
+    if (authSub.id !== subscriptionId || String(authSub.cycle || "").toUpperCase() !== "MONTHLY") {
+      return await reject("INVALID_SUBSCRIPTION");
     }
     if (payloadCustomerId && authSub.customer && payloadCustomerId !== authSub.customer) {
-      return new Response(JSON.stringify({ error: "Customer mismatch with authoritative subscription" }), { status: 400 });
+      return await reject("CUSTOMER_MISMATCH");
     }
-
     const parsedRef = parseStrictRef(authSub.externalReference);
-    if (!parsedRef) {
-      return new Response(JSON.stringify({ error: "Invalid or missing externalReference on authoritative subscription" }), { status: 400 });
-    }
-    if (Math.abs(Number(authSub.value) - parsedRef.expectedValue) > 0.01) {
-      return new Response(JSON.stringify({ error: "Subscription value mismatch", code: "VALUE_MISMATCH" }), { status: 400 });
-    }
+    if (!parsedRef) return await reject("INVALID_EXTERNAL_REFERENCE");
+    if (Math.abs(Number(authSub.value) - parsedRef.expectedValue) > 0.01) return await reject("VALUE_MISMATCH");
 
     let authPayment: any = null;
     if (eventType === "PAYMENT_CONFIRMED" || eventType === "PAYMENT_RECEIVED") {
-      if (!payment?.id) {
-        return new Response(JSON.stringify({ error: "Missing payment id for confirmation event" }), { status: 400 });
-      }
+      if (!payment?.id) return await reject("NO_PAYMENT_ID");
       const payRes = await fetch(`${baseUrl}/payments/${encodeURIComponent(payment.id)}`, { headers: asaasHeaders });
-      if (!payRes.ok) {
-        return new Response(JSON.stringify({ error: "Authoritative payment verification failed" }), { status: 400 });
-      }
+      if (payRes.status === 404) return await reject("PAYMENT_NOT_FOUND");
+      if (!payRes.ok) return reply({ error: "Authoritative payment verification failed" }, 500);
       authPayment = await payRes.json().catch(() => null);
-      const payVal = Number(authPayment?.value ?? 0);
-      const payStatus = String(authPayment?.status || "").toUpperCase();
+      if (!authPayment) return reply({ error: "Invalid Asaas response" }, 500);
+      const payStatus = String(authPayment.status || "").toUpperCase();
       if (
-        !authPayment ||
         authPayment.subscription !== subscriptionId ||
         authPayment.customer !== authSub.customer ||
         !["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(payStatus) ||
-        !Number.isFinite(payVal) ||
-        payVal <= 0 ||
-        Math.abs(payVal - parsedRef.expectedValue) > 0.01
+        !paymentMatchesPlan(authPayment, parsedRef.expectedValue)
       ) {
-        return new Response(JSON.stringify({ error: "Authoritative payment validation failed", code: "VALUE_OR_STATUS_MISMATCH" }), { status: 400 });
+        return await reject("PAYMENT_MISMATCH");
       }
     }
 
@@ -129,7 +153,7 @@ serve(async (req) => {
     if (eventType === "PAYMENT_CONFIRMED" || eventType === "PAYMENT_RECEIVED") {
       nextStatus = "active";
       nextPeriodEnd = computeNextPeriodEnd(authPayment ?? payment, authSub);
-    } else if (eventType === "PAYMENT_OVERDUE") {
+    } else if (eventType === "PAYMENT_OVERDUE" || eventType === "PAYMENT_CHARGEBACK_REQUESTED") {
       nextStatus = "past_due";
     } else if (
       eventType === "SUBSCRIPTION_DELETED" ||

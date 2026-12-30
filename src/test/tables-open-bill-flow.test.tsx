@@ -154,3 +154,23 @@ describe("1H · tela de Mesas: bloqueio de liberação e painel real da conta", 
     expect(screen.getByRole("button", { name: "Fechar" })).toBeInTheDocument();
   });
 });
+
+describe("badge de status da mesa ocupada", () => {
+  it("abre a conta sem ReferenceError", () => {
+    const open = vi.fn();
+    render(
+      <TooltipProvider>
+        <ReleaseWrapper
+          table={{ id: "t", number: 1, status: "occupied", updated_at: new Date().toISOString() } as any}
+          activeOrders={[{ id: "o", order_number: 1, total_price: 10, status: "ready", session_id: "s", created_at: new Date().toISOString(), order_items: [] } as any]}
+          onToggleStatus={() => {}}
+          onGenerateQR={() => {}}
+          onDelete={() => {}}
+          onViewOrders={open}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByTitle("Clique para ver a conta da mesa"));
+    expect(open).toHaveBeenCalled();
+  });
+});

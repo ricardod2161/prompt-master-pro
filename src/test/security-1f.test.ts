@@ -296,7 +296,8 @@ describe("1F · o banco recusa vínculos inválidos", () => {
       }),
     });
     expect(r.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(r.json)).toMatch(/SESSION_|FORBIDDEN|row-level/i);
+    expect(r.status).toBeLessThan(500);
+    expect(JSON.stringify(r.json)).toMatch(/42501|permission denied/i);
   }, TEST_TIMEOUT);
 
   it("pedido de mesa com conta fechada é recusado", async () => {
@@ -312,7 +313,8 @@ describe("1F · o banco recusa vínculos inválidos", () => {
       }),
     });
     expect(r.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(r.json)).toContain("SESSION_CLOSED");
+    expect(r.status).toBeLessThan(500);
+    expect(JSON.stringify(r.json)).toMatch(/42501|permission denied/i);
   }, TEST_TIMEOUT);
 
   it("pedido de mesa sem conta é recusado", async () => {
@@ -327,7 +329,8 @@ describe("1F · o banco recusa vínculos inválidos", () => {
       }),
     });
     expect(r.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(r.json)).toContain("SESSION_REQUIRED");
+    expect(r.status).toBeLessThan(500);
+    expect(JSON.stringify(r.json)).toMatch(/42501|permission denied/i);
   }, TEST_TIMEOUT);
 });
 

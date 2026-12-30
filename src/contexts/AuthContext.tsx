@@ -14,6 +14,10 @@ export interface SubscriptionState {
   status: string | null;
   isTrialing: boolean;
   trialEnd: string | null;
+  isManualOverride?: boolean;
+  hasAsaasSubscription?: boolean;
+  cancelAtPeriodEnd?: boolean;
+  inheritedFromUnitOwner?: boolean;
 }
 
 interface AuthContextType {
@@ -100,7 +104,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         subscriptionEnd: data.subscriptionEnd || null,
         status: data.status || null,
         isTrialing: data.isTrialing || false,
-        trialEnd: data.trialEnd || null
+        trialEnd: data.trialEnd || null,
+        isManualOverride: Boolean(data.isManualOverride),
+        hasAsaasSubscription: Boolean(data.hasAsaasSubscription),
+        cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+        inheritedFromUnitOwner: Boolean(data.inheritedFromUnitOwner)
       });
     } catch (error) {
       console.error('Failed to check subscription:', error);

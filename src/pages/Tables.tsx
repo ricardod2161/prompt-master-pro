@@ -228,7 +228,7 @@ function TableCard({
                 onClick={(e) => {
                   e.stopPropagation();
                   if (ordersCount > 0) {
-                    onViewBill();
+                    onViewOrders?.();
                   } else {
                     onToggleStatus();
                   }

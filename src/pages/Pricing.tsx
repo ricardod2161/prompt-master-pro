@@ -43,7 +43,7 @@ const faqItems = [
   },
   {
     question: "Como funciona o período de teste?",
-    answer: "Todos os planos incluem 30 dias de teste grátis. Durante esse período, você tem acesso completo a todas as funcionalidades do plano escolhido. Você só será cobrado após o término do teste."
+    answer: "Novas contas recebem 30 dias de teste grátis a partir do cadastro. Durante esse período, você tem acesso completo às funcionalidades. Para contas que já utilizaram o teste, a cobrança inicia na contratação."
   },
   {
     question: "Quais formas de pagamento são aceitas?",
@@ -110,7 +110,7 @@ export default function Pricing() {
             </h1>
             
             <p className="mx-auto max-w-2xl text-sm sm:text-base text-muted-foreground">
-              Comece grátis por 30 dias. Sem compromisso. Cancele quando quiser.
+              30 dias grátis para novas contas. Sem fidelidade. Cancele quando quiser.
             </p>
 
             {/* Current Subscription Status */}
@@ -132,7 +132,7 @@ export default function Pricing() {
                 <RefreshCw className={`h-3.5 w-3.5 ${isSubscriptionLoading ? 'animate-spin' : ''}`} />
                 Atualizar
               </Button>
-              {subscription.subscribed && !subscription.isManualOverride && subscription.hasAsaasSubscription && (
+              {subscription.hasAsaasSubscription && !subscription.isManualOverride && !subscription.inheritedFromUnitOwner && !subscription.cancelAtPeriodEnd && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -254,9 +254,9 @@ export default function Pricing() {
       <Dialog open={!!selectedTier} onOpenChange={(open) => { if (!open) setSelectedTier(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Ativar 30 dias grátis</DialogTitle>
+            <DialogTitle>Confirmar assinatura</DialogTitle>
             <DialogDescription>
-              Informe seu CPF ou CNPJ para gerar sua assinatura segura pelo Asaas (Pix, Cartão ou Boleto). A primeira cobrança vence só daqui a 30 dias.
+              Informe seu CPF ou CNPJ para gerar sua assinatura segura pelo Asaas (Pix, Cartão ou Boleto). Novas contas em período de teste só têm a primeira cobrança ao fim dos 30 dias do cadastro.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">

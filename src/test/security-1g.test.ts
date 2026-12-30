@@ -251,7 +251,7 @@ describe("1G · integridade de pedidos e pagamentos", () => {
     });
     expect(r.status).toBeGreaterThanOrEqual(400);
     expect(r.status).toBeLessThan(500);
-    expect(JSON.stringify(r.json)).toMatch(/SESSION_|violates|row-level|foreign key/i);
+    expect(JSON.stringify(r.json)).toMatch(/42501|permission denied/i);
   }, TEST_TIMEOUT);
 
   it("pagamento ligado à conta de outra mesa é recusado", async () => {

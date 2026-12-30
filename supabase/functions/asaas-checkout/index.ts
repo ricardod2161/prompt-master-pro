@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { newSubscriptionTerms, reconciledStatus as statusFromPayments } from "../_shared/asaas-billing.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,11 +19,6 @@ function getAsaasBaseUrl(): string {
   return (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase() === "production"
     ? "https://api.asaas.com/v3"
     : "https://api-sandbox.asaas.com/v3";
-}
-
-function addDaysIsoDate(days: number): string {
-  const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-  return d.toISOString().slice(0, 10);
 }
 
 serve(async (req) => {
@@ -287,7 +283,7 @@ serve(async (req) => {
         const parsedRef = parseStrictRef(validMatch.externalReference)!;
         let pRes: Response;
         try {
-          pRes = await fetch(`${baseUrl}/subscriptions/${validMatch.id}/payments?limit=5`, { headers: asaasHeaders });
+          pRes = await fetch(`${baseUrl}/subscriptions/${validMatch.id}/payments?limit=100`, { headers: asaasHeaders });
         } catch {
           return json({
             error: "Não foi possível conciliar os pagamentos da assinatura existente no Asaas.",
@@ -301,7 +297,7 @@ serve(async (req) => {
           }, 503);
         }
         const pData = await pRes.json().catch(() => null);
-        if (!pData || !Array.isArray(pData.data)) {
+        if (!pData || !Array.isArray(pData.data) || pData.hasMore === true) {
           return json({
             error: "Resposta inválida ao consultar pagamentos da assinatura existente.",
             code: "RECONCILIATION_PAYMENTS_FAILED",
@@ -309,14 +305,19 @@ serve(async (req) => {
         }
 
         const payments = pData.data as Array<{ status?: string; invoiceUrl?: string | null }>;
-        const hasConfirmed = payments.some((p) => ["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(String(p.status || "").toUpperCase()));
-        const hasOverdue = payments.some((p) => String(p.status || "").toUpperCase() === "OVERDUE");
-        const reconciledStatus = hasConfirmed ? "active" : hasOverdue ? "past_due" : "trialing";
-        const reconInvoiceUrl = payments[0]?.invoiceUrl ?? null;
+        const terms = newSubscriptionTerms({ accountCreatedAt: user.created_at, plan: existingPlan });
+        const paymentStatus = statusFromPayments(payments);
+        const reconciledStatus = paymentStatus ?? terms.status;
+        const overdue = payments.find((p) => String(p.status || "").toUpperCase() === "OVERDUE");
+        const reconInvoiceUrl = (overdue ?? payments[0])?.invoiceUrl ?? null;
 
-        const reconEnd = validMatch.nextDueDate
+        const nextDue = validMatch.nextDueDate
           ? new Date(`${String(validMatch.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
-          : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+          : null;
+        // Só pagamento confirmado estende o período; inadimplente não ganha data futura.
+        const reconEnd = paymentStatus === "active"
+          ? nextDue
+          : paymentStatus === "past_due" ? new Date().toISOString() : terms.periodEnd;
 
         const { error: reconUpsertErr } = await admin.from("owner_plans").upsert({
           user_id: user.id,
@@ -339,12 +340,15 @@ serve(async (req) => {
           }, 500);
         }
 
+        const remainingTrialDays = reconciledStatus === "trialing" && reconEnd
+          ? Math.max(0, Math.ceil((new Date(reconEnd).getTime() - Date.now()) / 86_400_000))
+          : 0;
         return json({
           url: reconInvoiceUrl,
           subscriptionId: validMatch.id,
           status: reconciledStatus,
           nextDueDate: validMatch.nextDueDate ?? null,
-          trialDays: TRIAL_DAYS,
+          trialDays: remainingTrialDays,
           reconciled: true,
         }, 200);
       }
@@ -367,7 +371,8 @@ serve(async (req) => {
       customerId = custData.id;
     }
 
-    const nextDueDate = addDaysIsoDate(TRIAL_DAYS);
+    const terms = newSubscriptionTerms({ accountCreatedAt: user.created_at, plan: existingPlan });
+    const nextDueDate = terms.nextDueDate;
     const description = extraUnits > 0 ? `${tierInfo.name} + ${extraUnits} unidade(s) extra` : tierInfo.name;
 
     const subRes = await fetch(`${baseUrl}/subscriptions`, {
@@ -389,16 +394,16 @@ serve(async (req) => {
       return json({ error: subData?.errors?.[0]?.description || "Erro ao criar assinatura no Asaas." }, 400);
     }
 
-    const trialEndIso = new Date(`${nextDueDate}T23:59:59.000Z`).toISOString();
     const { error: upsertErr } = await admin.from("owner_plans").upsert({
       user_id: user.id,
       tier,
-      status: "trialing",
+      status: terms.status,
+      cancel_at_period_end: false,
       extra_units: extraUnits,
       billing_provider: "asaas",
       asaas_customer_id: customerId,
       asaas_subscription_id: subData.id,
-      current_period_end: trialEndIso,
+      current_period_end: terms.periodEnd,
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
 
@@ -432,7 +437,10 @@ serve(async (req) => {
       invoiceUrl = payData?.data?.[0]?.invoiceUrl ?? null;
     }
 
-    return json({ url: invoiceUrl, subscriptionId: subData.id, nextDueDate, trialDays: TRIAL_DAYS, reused: false });
+    const remainingTrialDays = terms.status === "trialing" && terms.periodEnd
+      ? Math.max(0, Math.ceil((new Date(terms.periodEnd).getTime() - Date.now()) / 86_400_000))
+      : 0;
+    return json({ url: invoiceUrl, subscriptionId: subData.id, nextDueDate, trialDays: remainingTrialDays, reused: false });
   } catch (e) {
     console.error("[ASAAS-CHECKOUT] error:", e);
     return json({ error: e instanceof Error ? e.message : "Erro interno" }, 500);
