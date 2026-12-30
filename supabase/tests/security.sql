@@ -67,7 +67,7 @@ select t_denied('insert into pix_transactions(unit_id,transaction_id,pix_code,am
 
 -- Garçom não aprova bill_payment real nem altera estoque (inclusive via RPC SECURITY DEFINER)
 reset role;
-insert into bill_payments(id,unit_id,table_id,session_id,amount,method,status)
+insert into bill_payments(id,unit_id,table_id,session_id,amount,payment_method,status)
  values ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111','33333333-3333-3333-3333-333333333333','55555555-5555-5555-5555-555555555555',25,'pix','pending');
 insert into inventory_items(id,unit_id,name,unit_measure,current_stock,min_stock)
  values ('77777777-7777-7777-7777-777777777777','11111111-1111-1111-1111-111111111111','Mussarela','kg',10,2);
@@ -106,4 +106,17 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select t_denied('update orders set status = ''pending'' where id = ''88888888-8888-8888-8888-888888888888''');
 select t_denied('update orders set status = ''cancelled'' where id = ''88888888-8888-8888-8888-888888888888''');
 select t_ok((refund_and_cancel_order('88888888-8888-8888-8888-888888888888', 'Estorno autorizado QA')->>'ok')::boolean, 'estorno em pedido concluído via RPC funciona');
+
+-- Dividir Conta (Pix direto exige pix_key na unidade) + Marketing (deduplicação por request_id)
+reset role;
+update tables set public_token = 'ci_split_token_1234567890abcdef' where id = '33333333-3333-3333-3333-333333333333';
+select t_denied('select create_bill_payment_secure(''ci_split_token_1234567890abcdef'', 20, ''Cliente CI'', '''', ''pix'', ''custom'', ''{}''::jsonb, ''ci-no-pix'')');
+insert into unit_settings(unit_id, pix_key, pix_merchant_name, pix_merchant_city)
+ values ('11111111-1111-1111-1111-111111111111', 'ci@restaurantos.test', 'RESTAURANTE CI', 'SAO PAULO')
+ on conflict (unit_id) do update set pix_key = excluded.pix_key, pix_merchant_name = excluded.pix_merchant_name, pix_merchant_city = excluded.pix_merchant_city;
+select t_ok((create_bill_payment_secure('ci_split_token_1234567890abcdef', 20, 'Cliente CI', '', 'pix', 'custom', '{}'::jsonb, 'ci-pix-ok')->>'status') = 'pending', 'Pix direto com chave configurada cria pendente');
+select t_ok((create_bill_payment_secure('ci_split_token_1234567890abcdef', 20, 'Cliente CI', '', 'pix', 'custom', '{}'::jsonb, 'ci-pix-ok')->>'duplicate')::boolean = true, 'idempotência create_bill_payment_secure');
+
+select t_ok((reserve_marketing_credit('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-00000000000a', 'ci-mkt-req-1')->>'ok')::boolean = true, 'reserva marketing ok');
+select t_ok((reserve_marketing_credit('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-00000000000a', 'ci-mkt-req-1')->>'reason') = 'REQUEST_IN_PROGRESS', 'concorrência mesmo request_id bloqueada');
 reset role;
