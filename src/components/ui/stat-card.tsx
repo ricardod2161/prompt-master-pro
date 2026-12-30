@@ -87,10 +87,10 @@ const StatCard = React.forwardRef<HTMLDivElement, StatCardProps>(
             </div>
           </div>
 
-          <div className="text-3xl font-bold tracking-tight mb-1">{value}</div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight mb-1 break-words">{value}</div>
 
-          {change !== undefined && (
-            <div className="flex items-center gap-1.5">
+          {change !== undefined ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
               {change === 0 ? (
                 <div className="flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
                   0,0%
@@ -115,7 +115,9 @@ const StatCard = React.forwardRef<HTMLDivElement, StatCardProps>(
               )}
               <span className="text-xs text-muted-foreground">{changeLabel}</span>
             </div>
-          )}
+          ) : changeLabel && changeLabel !== "vs ontem" ? (
+            <p className="text-xs text-muted-foreground">{changeLabel}</p>
+          ) : null}
         </div>
       </div>
     );

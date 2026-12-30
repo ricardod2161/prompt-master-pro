@@ -1,7 +1,5 @@
 import { useEffect } from "react";
-import { trackPixelEvent } from "@/hooks/usePixelTracking";
 import { useDashboard } from "@/hooks/useDashboard";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
 import { GlassCard } from "@/components/ui/glass-card";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +15,7 @@ import {
   Wallet,
   Package,
   RefreshCw,
+  AlertCircle,
 } from "lucide-react";
 import {
   BarChart,
@@ -30,7 +29,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
-import { format } from "date-fns";
+import { format, isToday } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -147,7 +146,9 @@ function CashRegisterCard({
               </div>
               {openedAt && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  Aberto às {format(new Date(openedAt), "HH:mm")}
+                  {isToday(new Date(openedAt))
+                    ? `Aberto hoje às ${format(new Date(openedAt), "HH:mm")}`
+                    : `Aberto em ${format(new Date(openedAt), "dd/MM 'às' HH:mm")}`}
                 </p>
               )}
             </div>
@@ -164,28 +165,27 @@ function CashRegisterCard({
 
 export default function Dashboard() {
 
-useEffect(() => {
-  const interval = setInterval(() => {
-    const fbq = typeof window !== "undefined" ? (window as any).fbq : null;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (localStorage.getItem("ff_completed_registration")) return;
 
-    // Só dispara quando o fbq existir de verdade
-    if (fbq) {
-      if (!localStorage.getItem("ff_completed_registration")) {
-        console.log("DISPARANDO CompleteRegistration");
-
+    let attempts = 0;
+    const interval = setInterval(() => {
+      attempts += 1;
+      const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
+      if (typeof fbq === "function") {
         fbq("track", "CompleteRegistration", {
           source: "dashboard_first_access",
         });
-
         localStorage.setItem("ff_completed_registration", "1");
+        clearInterval(interval);
+      } else if (attempts >= 10) {
+        clearInterval(interval);
       }
+    }, 500);
 
-      clearInterval(interval);
-    }
-  }, 500);
-
-  return () => clearInterval(interval);
-}, []);
+    return () => clearInterval(interval);
+  }, []);
 
   const {
     stats,
@@ -195,6 +195,7 @@ useEffect(() => {
     topProducts,
     cashRegister,
     loading,
+    isError,
     refetch,
   } = useDashboard();
 
@@ -220,10 +221,22 @@ useEffect(() => {
         </Button>
       </div>
 
+      {isError && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>Não foi possível carregar os dados do painel. Verifique sua conexão e tente novamente.</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Tentar novamente
+          </Button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
-          title="Faturamento (pagamentos confirmados)"
+          title="Faturamento (confirmado)"
           value={formatCurrency(stats.totalRevenue)}
           change={stats.revenueChange}
           icon={DollarSign}
@@ -258,18 +271,18 @@ useEffect(() => {
           icon={Clock}
           iconColor="warning"
           loading={loading}
-          changeLabel="pedidos ativos — ainda não é faturamento"
+          changeLabel="pedidos ativos — não é faturamento"
           className="animate-fade-in-up"
           style={{ animationDelay: "0.35s" }}
         />
         <StatCard
-          title="Em Preparo"
+          title="Na Cozinha / KDS"
           value={stats.pendingOrders}
           icon={Clock}
           iconColor="warning"
           loading={loading}
-          changeLabel="pedidos ativos"
-          className="animate-fade-in-up"
+          changeLabel="pedidos ativos no KDS"
+          className="animate-fade-in-up col-span-2 lg:col-span-1"
           style={{ animationDelay: "0.4s" }}
         />
       </div>
@@ -303,6 +316,7 @@ useEffect(() => {
                       allowDecimals={false}
                     />
                     <Tooltip
+                      cursor={{ fill: "hsl(var(--muted) / 0.25)" }}
                       contentStyle={{
                         backgroundColor: "hsl(var(--card))",
                         border: "1px solid hsl(var(--border))",

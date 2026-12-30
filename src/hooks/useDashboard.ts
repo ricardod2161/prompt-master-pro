@@ -112,7 +112,16 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
   const todayRange = getDayRangeInTimeZone(today);
   const yesterdayRange = getDayRangeInTimeZone(yesterday);
 
-  const [todayResult, yesterdayResult, todayPaymentsResult, yesterdayPaymentsResult, todayBillsResult,yesterdayBillsResult,cashResult] = await Promise.all([
+  const [
+    todayResult,
+    yesterdayResult,
+    activeOrdersResult,
+    todayPaymentsResult,
+    yesterdayPaymentsResult,
+    todayBillsResult,
+    yesterdayBillsResult,
+    cashResult,
+  ] = await Promise.all([
     supabase
       .from("orders")
       .select("*, order_items(product_name, quantity, total_price)")
@@ -129,61 +138,90 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
       .lte("created_at", yesterdayRange.end)
       .neq("status", "cancelled"),
 
-    // Faturamento = pagamentos confirmados (order_payments de pedidos não
-    // cancelados), mesma lógica de Reports.tsx (M3). Linha em order_payments
-    // só existe após confirmação; não há coluna de status/estorno — pedido
-    // cancelado sai da soma. Estorno parcial ainda não tem registro próprio
-    // (pendência registrada no relatório da Fase 1).
+    // Pedidos ativos (incluindo turno da madrugada/antes da meia-noite, alinhado com KDS)
+    supabase
+      .from("orders")
+      .select("id, status, total_price")
+      .eq("unit_id", unitId)
+      .in("status", ["pending", "preparing", "ready"]),
+
+    // Faturamento = pagamentos confirmados e não estornados (order_payments exclui channel='table',
+    // pois pagamentos de mesa ficam em bill_payments — evitando contagem dupla)
     supabase
       .from("order_payments")
-      .select("amount, order_id, orders!inner(unit_id, status)")
+      .select("amount, order_id, orders!inner(unit_id, status, channel)")
       .eq("orders.unit_id", unitId)
       .neq("orders.status", "cancelled")
+      .neq("orders.channel", "table")
+      .is("refunded_at", null)
       .gte("confirmed_at", todayRange.start)
       .lte("confirmed_at", todayRange.end),
 
     supabase
       .from("order_payments")
-      .select("amount, order_id, orders!inner(unit_id, status)")
+      .select("amount, order_id, orders!inner(unit_id, status, channel)")
       .eq("orders.unit_id", unitId)
       .neq("orders.status", "cancelled")
+      .neq("orders.channel", "table")
+      .is("refunded_at", null)
       .gte("confirmed_at", yesterdayRange.start)
       .lte("confirmed_at", yesterdayRange.end),
 
-    supabase.from("bill_payments").select("amount,session_id,table_id").eq("unit_id",unitId).eq("status","confirmed").gte("confirmed_at",todayRange.start).lte("confirmed_at",todayRange.end),
-    supabase.from("bill_payments").select("amount,session_id,table_id").eq("unit_id",unitId).eq("status","confirmed").gte("confirmed_at",yesterdayRange.start).lte("confirmed_at",yesterdayRange.end),
+    supabase
+      .from("bill_payments")
+      .select("amount,session_id,table_id")
+      .eq("unit_id", unitId)
+      .eq("status", "confirmed")
+      .gte("confirmed_at", todayRange.start)
+      .lte("confirmed_at", todayRange.end),
+
+    supabase
+      .from("bill_payments")
+      .select("amount,session_id,table_id")
+      .eq("unit_id", unitId)
+      .eq("status", "confirmed")
+      .gte("confirmed_at", yesterdayRange.start)
+      .lte("confirmed_at", yesterdayRange.end),
+
     supabase
       .from("cash_registers")
       .select("*, cash_movements(*)")
       .eq("unit_id", unitId)
       .is("closed_at", null)
-      .order("opened_at",{ascending:false}).limit(1).maybeSingle(),
+      .order("opened_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   if (todayResult.error) throw todayResult.error;
   if (yesterdayResult.error) throw yesterdayResult.error;
+  if (activeOrdersResult.error) throw activeOrdersResult.error;
   if (todayPaymentsResult.error) throw todayPaymentsResult.error;
   if (yesterdayPaymentsResult.error) throw yesterdayPaymentsResult.error;
-  if(todayBillsResult.error)throw todayBillsResult.error;
-  if(yesterdayBillsResult.error)throw yesterdayBillsResult.error;
+  if (todayBillsResult.error) throw todayBillsResult.error;
+  if (yesterdayBillsResult.error) throw yesterdayBillsResult.error;
+  if (cashResult.error) throw cashResult.error;
 
   const todayOrders = todayResult.data || [];
   const yesterdayOrders = yesterdayResult.data || [];
+  const activeOrders = activeOrdersResult.data || [];
 
   // Stats
   const validOrders = todayOrders.filter((o) => o.status !== "cancelled");
   const todayPayments = todayPaymentsResult.data || [];
-  const todayBills=todayBillsResult.data||[];
-  const totalRevenue = todayPayments.reduce((sum, p) => sum + Number(p.amount), 0)+todayBills.reduce((sum,p)=>sum+Number(p.amount),0);
-  const paidOrdersCount = new Set(todayPayments.map((p) => p.order_id)).size+new Set(todayBills.map(p=>p.session_id||p.table_id)).size;
+  const todayBills = todayBillsResult.data || [];
+  const totalRevenue =
+    todayPayments.reduce((sum, p) => sum + Number(p.amount), 0) +
+    todayBills.reduce((sum, p) => sum + Number(p.amount), 0);
+  const paidOrdersCount =
+    new Set(todayPayments.map((p) => p.order_id)).size +
+    new Set(todayBills.map((p) => p.session_id || p.table_id)).size;
   const totalOrders = validOrders.length;
   const averageTicket = paidOrdersCount > 0 ? totalRevenue / paidOrdersCount : 0;
-  const pendingOrders = todayOrders.filter(
-    (o) => o.status === "pending" || o.status === "preparing"
+  const pendingOrders = activeOrders.filter(
+    (o) => o.status === "pending" || o.status === "preparing" || o.status === "ready"
   ).length;
-  const inProgressRevenue = todayOrders
-    .filter((o) => o.status === "pending" || o.status === "preparing" || o.status === "ready")
-    .reduce((sum, o) => sum + Number(o.total_price), 0);
+  const inProgressRevenue = activeOrders.reduce((sum, o) => sum + Number(o.total_price), 0);
 
   const yesterdayPayments = yesterdayPaymentsResult.data || [];
   const yesterdayBills=yesterdayBillsResult.data||[];
@@ -216,9 +254,13 @@ async function fetchDashboard(unitId: string): Promise<DashboardData> {
       hourlyMap[hour].revenue += Number(order.total_price);
     }
   });
-  const hourlyData = Object.entries(hourlyMap)
-    .map(([hour, data]) => ({ hour, orders: data.orders, revenue: data.revenue }))
-    .filter((_, i) => i >= 6 && i <= 23);
+  const allHours = Object.entries(hourlyMap).map(([hour, data]) => ({
+    hour,
+    orders: data.orders,
+    revenue: data.revenue,
+  }));
+  const hasEarlyMorningOrders = allHours.slice(0, 6).some((h) => h.orders > 0);
+  const hourlyData = hasEarlyMorningOrders ? allHours : allHours.slice(6);
 
   // Top products
   const productMap: Record<string, { quantity: number; revenue: number }> = {};
@@ -313,8 +355,23 @@ export function useDashboard() {
       .on("postgres_changes", {
         event: "*",
         schema: "public",
+        table: "bill_payments",
+        filter: `unit_id=eq.${selectedUnit.id}`,
+      }, () => {
+        queryClient.invalidateQueries({ queryKey: ['dashboard', selectedUnit.id] });
+      })
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
         table: "cash_registers",
         filter: `unit_id=eq.${selectedUnit.id}`,
+      }, () => {
+        queryClient.invalidateQueries({ queryKey: ['dashboard', selectedUnit.id] });
+      })
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "cash_movements",
       }, () => {
         queryClient.invalidateQueries({ queryKey: ['dashboard', selectedUnit.id] });
       })
@@ -335,6 +392,7 @@ export function useDashboard() {
     topProducts: data.topProducts,
     cashRegister: data.cashRegister,
     loading: query.isLoading,
+    isError: query.isError,
     refetch: query.refetch,
   };
 }
