@@ -181,7 +181,7 @@ export async function finalizeAIReservation(opts: {
   if (!opts.reservationId) return true;
   const db = admin();
   if (!db) return false;
-  const { error } = await db.rpc("ai_finalize_reservation", {
+  const { data, error } = await db.rpc("ai_finalize_reservation", {
     _reservation_id: opts.reservationId,
     _model: opts.model ?? null,
     _tokens_in: opts.tokensInput ?? 0,
@@ -190,18 +190,35 @@ export async function finalizeAIReservation(opts: {
     _response_ms: opts.responseMs ?? null,
     _metadata: opts.metadata ?? {},
   });
-  return !error;
+  const ok = !error && data === true;
+  if (!ok) {
+    console.error("[ai-wallet] CRITICAL finalizeAIReservation failed:", {
+      reservationId: opts.reservationId,
+      error: error?.message ?? null,
+      data,
+    });
+  }
+  return ok;
 }
 
 export async function refundAIReservation(reservationId?: string, reason = "provider_error"): Promise<boolean> {
   if (!reservationId) return true;
   const db = admin();
   if (!db) return false;
-  const { error } = await db.rpc("ai_refund_reservation", {
+  const { data, error } = await db.rpc("ai_refund_reservation", {
     _reservation_id: reservationId,
     _reason: reason,
   });
-  return !error;
+  const ok = !error && Boolean((data as { ok?: boolean } | null)?.ok === true);
+  if (!ok) {
+    console.error("[ai-wallet] CRITICAL refundAIReservation failed:", {
+      reservationId,
+      reason,
+      error: error?.message ?? null,
+      data,
+    });
+  }
+  return ok;
 }
 
 /** Resposta HTTP padronizada para uso nas edge functions ao falhar no gate. */

@@ -180,8 +180,8 @@ export default function Pricing() {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
             <Shield className="h-6 w-6 text-primary" />
           </div>
-          <h3 className="font-semibold mb-1">Dados Seguros</h3>
-          <p className="text-sm text-muted-foreground">Criptografia de ponta a ponta em todas as transações</p>
+          <h3 className="font-semibold mb-1">Dados Protegidos</h3>
+          <p className="text-sm text-muted-foreground">Conexão protegida via HTTPS/TLS e isolamento de dados por restaurante</p>
         </div>
         
         <div className="flex flex-col items-center text-center p-6 rounded-xl bg-muted/30 border animate-fade-in-up animate-stagger-2">

@@ -168,63 +168,132 @@ serve(async (req) => {
 
     let customerId = existingPlan?.asaas_customer_id ?? null;
     if (!customerId) {
-      const searchRes = await fetch(
-        `${baseUrl}/customers?email=${encodeURIComponent(user.email)}`,
-        { headers: asaasHeaders },
-      );
-      if (searchRes.ok) {
-        const searchData = await searchRes.json();
-        customerId = searchData?.data?.[0]?.id ?? null;
+      let searchRes: Response;
+      try {
+        searchRes = await fetch(
+          `${baseUrl}/customers?email=${encodeURIComponent(user.email)}`,
+          { headers: asaasHeaders },
+        );
+      } catch (netErr) {
+        console.error("[ASAAS-CHECKOUT] Customer lookup network error:", netErr);
+        return json({
+          error: "Não foi possível consultar seu cadastro no Asaas. Tente novamente em instantes.",
+          code: "RECONCILIATION_FAILED",
+        }, 503);
       }
+      if (!searchRes.ok) {
+        console.error("[ASAAS-CHECKOUT] Customer lookup HTTP error:", searchRes.status);
+        return json({
+          error: "Não foi possível validar seu cadastro no Asaas. Tente novamente em instantes.",
+          code: "RECONCILIATION_FAILED",
+        }, 503);
+      }
+      const searchData = await searchRes.json().catch(() => null);
+      if (!searchData || !Array.isArray(searchData.data)) {
+        return json({
+          error: "Resposta inválida ao consultar cliente no Asaas.",
+          code: "RECONCILIATION_FAILED",
+        }, 503);
+      }
+      customerId = searchData.data[0]?.id ?? null;
     }
 
     if (customerId) {
-      await fetch(`${baseUrl}/customers/${customerId}`, {
+      const updCustRes = await fetch(`${baseUrl}/customers/${customerId}`, {
         method: "PUT",
         headers: asaasHeaders,
         body: JSON.stringify({ cpfCnpj }),
       });
+      if (!updCustRes.ok) {
+        const updErr = await updCustRes.json().catch(() => ({}));
+        console.error("[ASAAS-CHECKOUT] Customer update failed:", updCustRes.status, updErr);
+        return json({
+          error: updErr?.errors?.[0]?.description || "Não foi possível atualizar CPF/CNPJ no Asaas.",
+          code: "CUSTOMER_UPDATE_FAILED",
+        }, 502);
+      }
 
-      // Item 4: Reconciliação persistente contra timeout/expiração do lock!
-      // Se o Asaas já possui assinatura ACTIVE para este cliente, persiste em owner_plans e reutiliza em vez de duplicar.
-      const reconRes = await fetch(
-        `${baseUrl}/subscriptions?customer=${encodeURIComponent(customerId)}&status=ACTIVE&limit=10`,
-        { headers: asaasHeaders },
+      // Item 5 & 6: Reconciliação persistente FAIL-CLOSED contra timeout/expiração do lock!
+      // Se a consulta falhar ou retornar estado indefinido, aborta (503) e NUNCA cria assinatura duplicada.
+      let reconRes: Response;
+      try {
+        reconRes = await fetch(
+          `${baseUrl}/subscriptions?customer=${encodeURIComponent(customerId)}&status=ACTIVE&limit=10`,
+          { headers: asaasHeaders },
+        );
+      } catch (netErr) {
+        console.error("[ASAAS-CHECKOUT] Reconciliation network error:", netErr);
+        return json({
+          error: "Falha de comunicação ao verificar assinaturas existentes no Asaas. Tente novamente.",
+          code: "RECONCILIATION_FAILED",
+        }, 503);
+      }
+
+      if (!reconRes.ok) {
+        console.error("[ASAAS-CHECKOUT] Reconciliation HTTP error:", reconRes.status);
+        return json({
+          error: "Não foi possível confirmar o estado da sua assinatura no Asaas. Tente novamente.",
+          code: "RECONCILIATION_FAILED",
+        }, 503);
+      }
+
+      const reconData = await reconRes.json().catch(() => null);
+      if (!reconData || !Array.isArray(reconData.data)) {
+        return json({
+          error: "Estado indefinido retornado na reconciliação do Asaas.",
+          code: "RECONCILIATION_FAILED",
+        }, 503);
+      }
+
+      const activeSub = reconData.data.find(
+        (s: any) =>
+          s?.status === "ACTIVE" &&
+          typeof s?.id === "string" &&
+          s?.customer === customerId &&
+          (!s?.externalReference || String(s.externalReference).startsWith(`${user.id}|`)),
       );
-      if (reconRes.ok) {
-        const reconData = await reconRes.json();
-        const activeSub = (reconData?.data ?? []).find((s: any) => s?.status === "ACTIVE" && s?.id);
-        if (activeSub) {
-          const reconEnd = activeSub.nextDueDate
-            ? new Date(`${String(activeSub.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
-            : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
-          await admin.from("owner_plans").upsert({
-            user_id: user.id,
-            tier,
-            status: "trialing",
-            cancel_at_period_end: false,
-            extra_units: extraUnits,
-            billing_provider: "asaas",
-            asaas_customer_id: customerId,
-            asaas_subscription_id: activeSub.id,
-            current_period_end: reconEnd,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: "user_id" });
+      if (activeSub) {
+        const refParts = typeof activeSub.externalReference === "string" ? activeSub.externalReference.split("|") : [];
+        const reconTier = refParts[1] && TIER_PRICES[refParts[1]] ? refParts[1] : tier;
+        const reconExtra = refParts[2] !== undefined ? Math.max(0, Math.min(20, Number(refParts[2]) || 0)) : extraUnits;
+        const reconEnd = activeSub.nextDueDate
+          ? new Date(`${String(activeSub.nextDueDate).slice(0, 10)}T23:59:59.000Z`).toISOString()
+          : new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
-          let reconInvoiceUrl: string | null = null;
-          const pRes = await fetch(`${baseUrl}/subscriptions/${activeSub.id}/payments?limit=1`, { headers: asaasHeaders });
-          if (pRes.ok) {
-            const pData = await pRes.json();
-            reconInvoiceUrl = pData?.data?.[0]?.invoiceUrl ?? null;
-          }
+        const { error: reconUpsertErr } = await admin.from("owner_plans").upsert({
+          user_id: user.id,
+          tier: reconTier,
+          status: "trialing",
+          cancel_at_period_end: false,
+          extra_units: reconExtra,
+          billing_provider: "asaas",
+          asaas_customer_id: customerId,
+          asaas_subscription_id: activeSub.id,
+          current_period_end: reconEnd,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "user_id" });
+
+        if (reconUpsertErr) {
+          console.error("[ASAAS-CHECKOUT] Reconciliation DB persistence failed:", reconUpsertErr);
           return json({
-            url: reconInvoiceUrl,
-            subscriptionId: activeSub.id,
-            nextDueDate: activeSub.nextDueDate ?? null,
-            trialDays: TRIAL_DAYS,
-            reconciled: true,
-          }, 200);
+            error: "Assinatura já existe no Asaas, mas falhou ao sincronizar no banco. Tente novamente.",
+            code: "RECONCILIATION_PERSISTENCE_FAILED",
+          }, 500);
         }
+
+        let reconInvoiceUrl: string | null = null;
+        const pRes = await fetch(`${baseUrl}/subscriptions/${activeSub.id}/payments?limit=1`, { headers: asaasHeaders });
+        if (pRes.ok) {
+          const pData = await pRes.json().catch(() => null);
+          reconInvoiceUrl = pData?.data?.[0]?.invoiceUrl ?? null;
+        }
+        return json({
+          url: reconInvoiceUrl,
+          subscriptionId: activeSub.id,
+          nextDueDate: activeSub.nextDueDate ?? null,
+          trialDays: TRIAL_DAYS,
+          reconciled: true,
+        }, 200);
       }
     } else {
       const createCustRes = await fetch(`${baseUrl}/customers`, {

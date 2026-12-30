@@ -3,27 +3,27 @@ import { TrendingUp, Users, Clock, Shield } from "lucide-react";
 const STATS = [
   {
     icon: Users,
-    value: "500+",
-    label: "Restaurantes Ativos",
-    description: "Confiam no RestaurantOS",
+    value: "Multi",
+    label: "Isolamento por Unidade",
+    description: "Cada restaurante em ambiente separado",
   },
   {
     icon: TrendingUp,
-    value: "1M+",
-    label: "Pedidos Processados",
-    description: "Todo mês na plataforma",
+    value: "PDV+KDS",
+    label: "Operação Integrada",
+    description: "Mesa, balcão, cozinha e caixa",
   },
   {
     icon: Clock,
-    value: "99.9%",
-    label: "Uptime Garantido",
-    description: "Disponibilidade 24/7",
+    value: "30 dias",
+    label: "Teste Grátis",
+    description: "Sem compromisso inicial",
   },
   {
     icon: Shield,
-    value: "100%",
-    label: "Dados Seguros",
-    description: "Criptografia de ponta",
+    value: "TLS",
+    label: "Conexão Protegida",
+    description: "Tráfego HTTPS/TLS e controle de acesso",
   },
 ];
 

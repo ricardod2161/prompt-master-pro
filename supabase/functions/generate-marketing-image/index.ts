@@ -42,6 +42,8 @@ serve(async (req) => {
 
   let reservationId: string | undefined;
   let reservationSettled = false;
+  let marketingReservationId: string | undefined;
+  let marketingReservationSettled = false;
   let refundReason = "marketing_image_failed";
   let uploadedFileName: string | null = null;
   let supabaseRef: ReturnType<typeof createClient> | null = null;
@@ -75,7 +77,19 @@ serve(async (req) => {
       throw new Error("Nenhum provedor de imagem IA configurado (OPENAI_API_KEY / LOVABLE_API_KEY)");
     }
 
-    // 1) Reserva atômica de crédito de IA ANTES da chamada externa (estornada no finally se falhar!)
+    // 1) Reserva atômica do crédito de marketing da unidade + crédito de IA ANTES da chamada externa
+    const { data: mktRes, error: mktErr } = await supabase.rpc("reserve_marketing_credit", {
+      _unit_id: unitId,
+      _user_id: userId,
+    });
+    if (mktErr || !(mktRes as { ok?: boolean } | null)?.ok) {
+      return new Response(JSON.stringify({
+        error: "Créditos esgotados. Compre mais créditos para continuar gerando imagens.",
+        code: "NO_CREDITS",
+      }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    marketingReservationId = (mktRes as { reservation_id?: string }).reservation_id;
+
     const res = await reserveAISystem({
       systemSlug: "marketing",
       amount: 1,
@@ -84,7 +98,10 @@ serve(async (req) => {
       unitId,
       metadata: { function: "generate-marketing-image" },
     });
-    if (!res.ok) return aiGateBlockedResponse(res, corsHeaders);
+    if (!res.ok) {
+      refundReason = `ai_gate_${res.reason ?? "blocked"}`;
+      return aiGateBlockedResponse(res, corsHeaders);
+    }
     reservationId = res.reservationId;
 
     let prompt: string;
@@ -178,23 +195,20 @@ serve(async (req) => {
       throw new Error("Falha ao registrar imagem no banco");
     }
 
-    // 3) Somente após imagem salva e disponível com sucesso: consome crédito da unidade + confirma reserva IA
-    const { data: creditConsumed, error: creditError } = await supabase.rpc("consume_marketing_credit", {
-      _unit_id: unitId, _user_id: userId,
+    // 3) Somente após imagem salva e disponível com sucesso: confirma reserva de marketing + reserva IA
+    const { data: mktFinalized, error: mktFinErr } = await supabase.rpc("finalize_marketing_credit", {
+      _reservation_id: marketingReservationId,
     });
-    if (creditError || !creditConsumed) {
-      // Remove imagem recém-criada se unidade não tinha crédito
+    if (mktFinErr || mktFinalized !== true) {
       await supabase.from("marketing_images").delete().eq("image_url", imageUrl).eq("unit_id", unitId);
       await supabase.storage.from("marketing-images").remove([fileName]);
       uploadedFileName = null;
-      refundReason = "unit_no_marketing_credits";
-      return new Response(JSON.stringify({
-        error: "Créditos esgotados. Compre mais créditos para continuar gerando imagens.",
-        code: "NO_CREDITS",
-      }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      refundReason = "marketing_finalize_failed";
+      throw new Error("Falha ao confirmar crédito de marketing");
     }
+    marketingReservationSettled = true;
 
-    await finalizeAIReservation({
+    const aiFinalized = await finalizeAIReservation({
       reservationId,
       model: usedModel,
       tokensInput: usedTokensIn,
@@ -203,7 +217,7 @@ serve(async (req) => {
       responseMs: Date.now() - t0,
       metadata: { function: "generate-marketing-image" },
     });
-    reservationSettled = true;
+    reservationSettled = aiFinalized;
     uploadedFileName = null; // persistido com sucesso
 
     return new Response(JSON.stringify({ imageUrl }), {
@@ -220,6 +234,13 @@ serve(async (req) => {
   } finally {
     if (reservationId && !reservationSettled) {
       await refundAIReservation(reservationId, refundReason);
+    }
+    if (marketingReservationId && !marketingReservationSettled && supabaseRef) {
+      const { error: refMktErr } = await supabaseRef.rpc("refund_marketing_credit", {
+        _reservation_id: marketingReservationId,
+        _reason: refundReason,
+      });
+      if (refMktErr) console.error("[generate-marketing-image] CRITICAL refund_marketing_credit failed:", refMktErr);
     }
   }
 });

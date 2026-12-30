@@ -3,29 +3,54 @@
 -- Purpose: Version 100% of live Supabase SQL definitions for full Git rebuildability
 -- =============================================================================
 
--- 1. Ensure asaas_webhook_events table exists
-CREATE TABLE IF NOT EXISTS public.asaas_webhook_events (
-  event_id text PRIMARY KEY,
-  event_type text NOT NULL,
+-- 1. Ensure owner_plans table exists (full schema matching live DB)
+CREATE TABLE IF NOT EXISTS public.owner_plans (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  tier text NOT NULL DEFAULT 'starter',
+  status text NOT NULL DEFAULT 'trialing',
+  extra_units integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  stripe_customer_id text,
+  stripe_subscription_id text,
+  stripe_event_created_at bigint NOT NULL DEFAULT 0,
+  current_period_end timestamptz,
+  billing_provider text NOT NULL DEFAULT 'asaas',
+  asaas_customer_id text,
   asaas_subscription_id text,
-  asaas_payment_id text,
-  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
-  applied boolean NOT NULL DEFAULT false,
-  note text,
-  processed_at timestamptz NOT NULL DEFAULT now()
+  asaas_last_event_at timestamptz,
+  cancel_at_period_end boolean NOT NULL DEFAULT false,
+  checkout_lock_until timestamptz,
+  checkout_lock_id uuid
 );
-ALTER TABLE public.asaas_webhook_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.owner_plans ENABLE ROW LEVEL SECURITY;
 
--- 2. Ensure owner_plans checkout lock & Asaas columns exist
-ALTER TABLE public.owner_plans
-  ADD COLUMN IF NOT EXISTS asaas_customer_id text,
-  ADD COLUMN IF NOT EXISTS asaas_subscription_id text,
-  ADD COLUMN IF NOT EXISTS asaas_checkout_lock_id uuid,
-  ADD COLUMN IF NOT EXISTS asaas_checkout_lock_until timestamptz;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'owner_plans' AND policyname = 'owner_plans_select_own'
+  ) THEN
+    CREATE POLICY owner_plans_select_own ON public.owner_plans
+      FOR SELECT TO authenticated
+      USING ((SELECT auth.uid()) = user_id);
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_owner_plans_asaas_sub
   ON public.owner_plans (asaas_subscription_id)
   WHERE asaas_subscription_id IS NOT NULL;
+
+-- 2. Ensure asaas_webhook_events table exists (exact columns used by asaas_apply_webhook_event)
+CREATE TABLE IF NOT EXISTS public.asaas_webhook_events (
+  event_id text PRIMARY KEY,
+  event_type text NOT NULL,
+  payment_id text,
+  subscription_id text,
+  user_id uuid,
+  status text NOT NULL DEFAULT 'processed',
+  processed_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.asaas_webhook_events ENABLE ROW LEVEL SECURITY;
 
 -- 3. Verbatim SQL Functions (6 live RPCs)
 
@@ -207,7 +232,11 @@ BEGIN
   IF v_has_current
      AND v_current.asaas_subscription_id IS NOT NULL
      AND _subscription_id IS NOT NULL
-     AND v_current.asaas_subscription_id <> _subscription_id THEN
+     AND v_current.asaas_subscription_id <> _subscription_id
+     AND NOT (
+       v_current.status IN ('canceled', 'expired', 'incomplete')
+       AND _event_type IN ('PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED')
+     ) THEN
     UPDATE public.asaas_webhook_events SET status = 'stale_subscription', user_id = v_user_id WHERE event_id = _event_id;
     RETURN jsonb_build_object('result', 'stale_subscription');
   END IF;

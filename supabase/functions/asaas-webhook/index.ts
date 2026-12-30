@@ -41,14 +41,43 @@ serve(async (req) => {
 
   try {
     const payload = await req.json();
-    const eventType: string = payload?.event ?? "";
+    const eventType: string = typeof payload?.event === "string" ? payload.event.trim() : "";
+    if (!eventType) {
+      return new Response(JSON.stringify({ error: "Invalid event type" }), { status: 400 });
+    }
+
     const payment = payload?.payment ?? null;
     const subscription = payload?.subscription ?? null;
     const eventId: string = payload?.id || `${eventType}:${payment?.id || subscription?.id || "unknown"}`;
 
+    const asaasEnv = (Deno.env.get("ASAAS_ENVIRONMENT") ?? "sandbox").toLowerCase();
+    const invoiceUrl: string = String(payment?.invoiceUrl ?? "");
+    if (invoiceUrl) {
+      const isSandboxUrl = invoiceUrl.includes("sandbox.asaas.com");
+      if (asaasEnv === "sandbox" && !isSandboxUrl && invoiceUrl.includes("asaas.com")) {
+        console.error("[ASAAS-WEBHOOK] Environment mismatch: production URL in sandbox mode");
+        return new Response(JSON.stringify({ error: "Environment mismatch" }), { status: 400 });
+      }
+      if (asaasEnv === "production" && isSandboxUrl) {
+        console.error("[ASAAS-WEBHOOK] Environment mismatch: sandbox URL in production mode");
+        return new Response(JSON.stringify({ error: "Environment mismatch" }), { status: 400 });
+      }
+    }
+
     const subscriptionId: string | null = payment?.subscription ?? subscription?.id ?? null;
     const customerId: string | null = payment?.customer ?? subscription?.customer ?? null;
     const extRef: string = payment?.externalReference ?? subscription?.externalReference ?? "";
+
+    if (!subscriptionId && !customerId) {
+      return new Response(JSON.stringify({ error: "Missing subscription or customer identifier" }), { status: 400 });
+    }
+
+    if (payment?.value !== undefined && payment?.value !== null) {
+      const numVal = Number(payment.value);
+      if (!Number.isFinite(numVal) || numVal < 0) {
+        return new Response(JSON.stringify({ error: "Invalid payment value" }), { status: 400 });
+      }
+    }
 
     let userId: string | null = null;
     let tierFromRef: string | null = null;
@@ -57,8 +86,9 @@ serve(async (req) => {
     if (extRef && extRef.includes("|")) {
       const [u, t, ex] = extRef.split("|");
       if (u && /^[0-9a-f-]{36}$/i.test(u)) userId = u;
-      if (t && ["starter", "pro", "enterprise"].includes(t)) tierFromRef = t;
-      extraFromRef = Number(ex) || 0;
+      // Enterprise permanece bloqueado comercialmente
+      if (t && ["starter", "pro"].includes(t.toLowerCase())) tierFromRef = t.toLowerCase();
+      extraFromRef = Math.max(0, Math.min(20, Number(ex) || 0));
     }
 
     let nextStatus: string | null = null;

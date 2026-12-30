@@ -192,13 +192,13 @@ export async function chatWithFallback(opts: ChatOptions): Promise<ChatResult> {
           const durationMs = Date.now() - t0;
 
           if (systemSlug && reservationId) {
-            await finalizeAIReservation({
+            const finalized = await finalizeAIReservation({
               reservationId, model: preferredModel,
               tokensInput: usage.prompt_tokens, tokensOutput: usage.completion_tokens,
               costUsd: cost, responseMs: durationMs,
               metadata: { function: functionName, fallback: false },
             });
-            reservationSettled = true;
+            reservationSettled = finalized;
           }
 
           await logAttempt({
@@ -264,13 +264,13 @@ export async function chatWithFallback(opts: ChatOptions): Promise<ChatResult> {
         const durationMs = Date.now() - t1;
 
         if (systemSlug && reservationId) {
-          await finalizeAIReservation({
+          const finalized = await finalizeAIReservation({
             reservationId, model: openaiFallbackModel,
             tokensInput: usage.prompt_tokens, tokensOutput: usage.completion_tokens,
             costUsd: cost, responseMs: durationMs,
             metadata: { function: functionName, fallback: isFallback },
           });
-          reservationSettled = true;
+          reservationSettled = finalized;
         }
 
         await logAttempt({
