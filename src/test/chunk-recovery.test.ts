@@ -5,6 +5,7 @@ import {
   markAutoReloadAttempt,
   hasUnsavedOperationalWork,
   installChunkRecovery,
+  handleServiceWorkerControllerChange,
 } from "@/lib/chunk-recovery";
 
 describe("chunk-recovery (convivência de versões em deploy e PWA)", () => {
@@ -58,5 +59,23 @@ describe("chunk-recovery (convivência de versões em deploy e PWA)", () => {
     window.dispatchEvent(offlineEvent);
     expect(hasUnsavedOperationalWork()).toBe(true);
     expect(isChunkLoadError(new TypeError("Failed to fetch"))).toBe(false);
+  });
+
+  it("em controllerchange do SW fora do PDV/QR recarrega automaticamente uma única vez para entregar o bundle novo", () => {
+    window.history.pushState({}, "", "/tables");
+    const reloadSpy = vi.fn();
+    expect(handleServiceWorkerControllerChange(reloadSpy)).toBe("reloaded");
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+    // Dentro da janela de cooldown de 60s, não entra em loop de reload
+    expect(handleServiceWorkerControllerChange(reloadSpy)).toBe("banner");
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("em controllerchange do SW durante pedido ativo no PDV preserva rascunho e exibe banner seguro", () => {
+    window.history.pushState({}, "", "/pos");
+    const reloadSpy = vi.fn();
+    expect(handleServiceWorkerControllerChange(reloadSpy)).toBe("banner");
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(document.getElementById("ros-safe-update-banner")).not.toBeNull();
   });
 });

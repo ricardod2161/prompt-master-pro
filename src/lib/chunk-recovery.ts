@@ -97,6 +97,19 @@ export function showSafeUpdateBanner(): void {
   document.body.appendChild(banner);
 }
 
+const SW_UPDATE_CHECK_COOLDOWN_MS = 60_000;
+let lastSwUpdateCheckAt = 0;
+
+export function handleServiceWorkerControllerChange(reloadFn: () => void = () => window.location.reload()): "reloaded" | "banner" {
+  if (!hasUnsavedOperationalWork() && canAutoReloadSafely()) {
+    markAutoReloadAttempt();
+    reloadFn();
+    return "reloaded";
+  }
+  showSafeUpdateBanner();
+  return "banner";
+}
+
 export function installChunkRecovery(): void {
   if (typeof window === "undefined") return;
 
@@ -116,9 +129,25 @@ export function installChunkRecovery(): void {
     let hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (hadController) {
-        showSafeUpdateBanner();
+        handleServiceWorkerControllerChange();
       }
       hadController = true;
+    });
+
+    const triggerUpdateCheck = () => {
+      const now = Date.now();
+      if (now - lastSwUpdateCheckAt < SW_UPDATE_CHECK_COOLDOWN_MS) return;
+      lastSwUpdateCheckAt = now;
+      navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => reg?.update().catch(() => {}))
+        .catch(() => {});
+    };
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        triggerUpdateCheck();
+      }
     });
   }
 }

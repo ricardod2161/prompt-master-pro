@@ -76,19 +76,46 @@ jobs:
     name: Live QA security suite
     runs-on: ubuntu-latest
     env:
-      QA_ACCESS_TOKEN: ${{ secrets.QA_ACCESS_TOKEN }}
       QA_OPERATOR_EMAIL: ${{ secrets.QA_OPERATOR_EMAIL }}
       QA_OPERATOR_PASSWORD: ${{ secrets.QA_OPERATOR_PASSWORD }}
-      QA_STAFF_ACCESS_TOKEN: ${{ secrets.QA_STAFF_ACCESS_TOKEN }}
+      QA_STAFF_EMAIL: ${{ secrets.QA_STAFF_EMAIL }}
+      QA_STAFF_PASSWORD: ${{ secrets.QA_STAFF_PASSWORD }}
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
     steps:
-      - name: Fail when required QA secrets are missing
-        if: env.QA_OPERATOR_EMAIL == '' || env.QA_OPERATOR_PASSWORD == '' || env.QA_STAFF_ACCESS_TOKEN == '' || env.QA_ACCESS_TOKEN == ''
+      - name: Fail when required QA credentials are missing
+        if: env.QA_OPERATOR_EMAIL == '' || env.QA_OPERATOR_PASSWORD == '' || env.QA_STAFF_EMAIL == '' || env.QA_STAFF_PASSWORD == ''
         run: |
-          echo "::error::Suíte obrigatória de segurança não pode rodar sem os secrets QA_ACCESS_TOKEN, QA_OPERATOR_EMAIL, QA_OPERATOR_PASSWORD e QA_STAFF_ACCESS_TOKEN."
+          echo "::error::Suíte obrigatória de segurança não pode rodar sem os secrets sintéticos QA_OPERATOR_EMAIL, QA_OPERATOR_PASSWORD, QA_STAFF_EMAIL e QA_STAFF_PASSWORD."
           exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
+      - name: Mint short-lived QA access tokens (never static JWTs)
+        run: |
+          set -euo pipefail
+          SB_URL="${VITE_SUPABASE_URL:-$(grep -E '^VITE_SUPABASE_URL=' .env 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\"' || true)}"
+          SB_KEY="${VITE_SUPABASE_PUBLISHABLE_KEY:-$(grep -E '^VITE_SUPABASE_PUBLISHABLE_KEY=' .env 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\"' || true)}"
+          if [ -z "$SB_URL" ] || [ -z "$SB_KEY" ]; then
+            echo "::error::VITE_SUPABASE_URL ou VITE_SUPABASE_PUBLISHABLE_KEY ausentes."
+            exit 1
+          fi
+          OP_TOKEN=$(curl -sSf -X POST "${SB_URL}/auth/v1/token?grant_type=password" \
+            -H "apikey: ${SB_KEY}" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg e "$QA_OPERATOR_EMAIL" --arg p "$QA_OPERATOR_PASSWORD" '{email:$e,password:$p}')" | jq -r '.access_token // empty')
+          ST_TOKEN=$(curl -sSf -X POST "${SB_URL}/auth/v1/token?grant_type=password" \
+            -H "apikey: ${SB_KEY}" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg e "$QA_STAFF_EMAIL" --arg p "$QA_STAFF_PASSWORD" '{email:$e,password:$p}')" | jq -r '.access_token // empty')
+          if [ -z "$OP_TOKEN" ] || [ -z "$ST_TOKEN" ]; then
+            echo "::error::Falha ao emitir tokens QA efêmeros no Supabase Auth."
+            exit 1
+          fi
+          echo "::add-mask::${OP_TOKEN}"
+          echo "::add-mask::${ST_TOKEN}"
+          echo "QA_ACCESS_TOKEN=${OP_TOKEN}" >> "$GITHUB_ENV"
+          echo "QA_STAFF_ACCESS_TOKEN=${ST_TOKEN}" >> "$GITHUB_ENV"
+          echo "VITE_SUPABASE_URL=${SB_URL}" >> "$GITHUB_ENV"
+          echo "VITE_SUPABASE_PUBLISHABLE_KEY=${SB_KEY}" >> "$GITHUB_ENV"
       - run: npm ci && npm run test:security
