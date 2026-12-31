@@ -66,6 +66,17 @@ function formatCurrency(v: number) {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function parsePtBrMoney(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Remove separadores de milhar (.) quando há vírgula decimal, e troca vírgula por ponto
+  const normalized = trimmed.includes(",")
+    ? trimmed.replace(/\./g, "").replace(",", ".")
+    : trimmed;
+  const num = Number(normalized);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
 // ── Componente CartPanel (reutilizado em sidebar e drawer) ────────────────────
 
 interface CartPanelProps {
@@ -120,11 +131,13 @@ function CartPanel({
                       {/* Qty controls */}
                       <div className="flex items-center gap-1 shrink-0">
                         <Button variant="outline" size="icon" className="h-6 w-6 rounded-full"
+                          aria-label={`Diminuir quantidade de ${item.product.name}`}
                           onClick={() => onUpdateQty(item.key, -1)}>
                           <Minus className="h-3 w-3" />
                         </Button>
                         <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
                         <Button variant="outline" size="icon" className="h-6 w-6 rounded-full"
+                          aria-label={`Aumentar quantidade de ${item.product.name}`}
                           onClick={() => onUpdateQty(item.key, 1)}>
                           <Plus className="h-3 w-3" />
                         </Button>
@@ -143,10 +156,12 @@ function CartPanel({
                       <div className="flex items-center gap-0.5 shrink-0">
                         <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground"
                           title="Adicionar observação"
+                          aria-label={`Adicionar observação em ${item.product.name}`}
                           onClick={() => onToggleNote(item.key)}>
                           <Pencil className="h-3 w-3" />
                         </Button>
                         <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10"
+                          aria-label={`Remover ${item.product.name} do carrinho`}
                           onClick={() => onRemove(item.key)}>
                           <Trash2 className="h-3 w-3" />
                         </Button>
@@ -318,10 +333,12 @@ export default function POS() {
     cart.reduce((sum, item) => sum + item.quantity, 0),
   [cart]);
 
+  const parsedCashReceived = useMemo(() => parsePtBrMoney(cashReceived), [cashReceived]);
+
   const change = useMemo(() => {
-    const received = parseFloat(cashReceived.replace(",", ".")) || 0;
-    return Math.max(0, received - cartTotal);
-  }, [cashReceived, cartTotal]);
+    if (parsedCashReceived === null) return 0;
+    return Math.max(0, parsedCashReceived - cartTotal);
+  }, [parsedCashReceived, cartTotal]);
 
   // Cart item in-grid badge
   const cartMap = useMemo(() => {
@@ -330,13 +347,11 @@ export default function POS() {
     return m;
   }, [cart]);
 
-  // Show all non-free tables as selectable if one was pre-selected via URL (allow adding orders to occupied tables)
+  // Permite lançar pedidos tanto em mesas livres quanto em mesas já ocupadas
   const selectableTables = useMemo(() => {
     if (!tables) return [];
-    // If a table was pre-selected (came from Tables page), include all tables so it shows up
-    if (preselectedTableId) return tables;
-    return tables.filter((t) => t.status === "free");
-  }, [tables, preselectedTableId]);
+    return [...tables].sort((a, b) => a.number - b.number);
+  }, [tables]);
 
   const freeTables = selectableTables;
 
@@ -402,7 +417,7 @@ export default function POS() {
         notes:          orderNotes   || undefined,
         delivery_address: channel==="delivery" ? deliveryAddress.trim() : undefined,
         payment_method: paymentMethod,
-        change_for: paymentMethod==="cash" && cashReceived ? Number(cashReceived.replace(",",".")) : undefined,
+        change_for: channel !== "table" && paymentMethod === "cash" && parsedCashReceived !== null ? parsedCashReceived : undefined,
         expected_total: cartTotal,
         table_id:       channel === "table" ? selectedTable : undefined,
         items: cart.map((item) => ({
@@ -424,9 +439,63 @@ export default function POS() {
     }
   };
 
-  const deliveryValid=channel!=="delivery" || (settings?.delivery_enabled===true && subtotal>=Number(settings?.min_delivery_order||0) && deliveryAddress.trim().length>=5);
-  const cashValid=paymentMethod!=="cash" || (received ? Number(cashReceived.replace(",","."))>=cartTotal : !cashReceived || Number(cashReceived.replace(",","."))>=cartTotal);
-  const canCheckout=cart.length>0 && !(channel==="table"&&!selectedTable) && deliveryValid && cashValid && !createOrder.isPending;
+  const deliveryValid =
+    channel !== "delivery" ||
+    (settings?.delivery_enabled === true &&
+      subtotal >= Number(settings?.min_delivery_order || 0) &&
+      deliveryAddress.trim().length >= 5);
+
+  const cashValid =
+    channel === "table" ||
+    paymentMethod !== "cash" ||
+    (received
+      ? parsedCashReceived !== null && parsedCashReceived >= cartTotal
+      : cashReceived.trim() === "" || (parsedCashReceived !== null && parsedCashReceived >= cartTotal));
+
+  const canCheckout =
+    cart.length > 0 &&
+    !(channel === "table" && !selectedTable) &&
+    deliveryValid &&
+    cashValid &&
+    !createOrder.isPending;
+
+  const checkoutBlockerReason = useMemo(() => {
+    if (cart.length === 0) return "Adicione ao menos um item ao carrinho.";
+    if (channel === "table" && !selectedTable) return "Selecione uma mesa antes de confirmar.";
+    if (channel === "delivery") {
+      if (settings?.delivery_enabled !== true) return "Delivery está desabilitado nas configurações.";
+      if (subtotal < Number(settings?.min_delivery_order || 0)) {
+        return `Valor mínimo para delivery: ${formatCurrency(Number(settings?.min_delivery_order || 0))}.`;
+      }
+      if (deliveryAddress.trim().length < 5) return "Informe o endereço completo da entrega (mín. 5 caracteres).";
+    }
+    if (channel !== "table" && paymentMethod === "cash") {
+      if (received && (parsedCashReceived === null || parsedCashReceived < cartTotal)) {
+        return "Informe o valor recebido em dinheiro igual ou maior que o total.";
+      }
+      if (!received && cashReceived.trim() !== "" && (parsedCashReceived === null || parsedCashReceived < cartTotal)) {
+        return "O valor de troco deve ser igual ou maior que o total.";
+      }
+    }
+    return null;
+  }, [cart.length, channel, selectedTable, settings, subtotal, deliveryAddress, paymentMethod, received, parsedCashReceived, cashReceived, cartTotal]);
+
+  const handleCheckoutRef = useRef<() => void>(() => {});
+  handleCheckoutRef.current = () => {
+    if (canCheckout) void handleCheckout();
+  };
+
+  useEffect(() => {
+    if (!checkoutOpen) return;
+    const onF2 = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        handleCheckoutRef.current();
+      }
+    };
+    window.addEventListener("keydown", onF2);
+    return () => window.removeEventListener("keydown", onF2);
+  }, [checkoutOpen]);
 
   // ── Shared cart panel props ──────────────────────────────────────────────────
   const cartPanelProps: CartPanelProps = {
@@ -443,16 +512,18 @@ export default function POS() {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="h-[calc(100vh-8rem)] flex flex-col lg:flex-row gap-4 relative">
+    <div className="h-[calc(100dvh-7.5rem)] flex flex-col lg:flex-row gap-4 relative min-w-0 max-w-full overflow-x-hidden">
 
       {/* ── Products Section ── */}
-      <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex-1 flex flex-col min-h-0 min-w-0">
 
         {/* Search */}
-        <div className="space-y-3 mb-3 animate-fade-in-up">
+        <div className="space-y-3 mb-3 animate-fade-in-up min-w-0">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
+              id="pos-product-search"
+              name="pos-product-search"
               ref={searchRef}
               placeholder="Buscar produto... (pressione /)"
               value={search}
@@ -461,6 +532,8 @@ export default function POS() {
             />
             {search && (
               <button
+                type="button"
+                aria-label="Limpar busca"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 onClick={() => setSearch("")}
               >
@@ -471,55 +544,72 @@ export default function POS() {
 
           {/* Channel selector */}
           <div className="flex gap-2 flex-wrap">
-            {CHANNELS.map(({ value, label, icon: Icon }) => (
-              <button
-                key={value}
-                disabled={cart.length>0 && channel!==value}
-                title={cart.length>0&&channel!==value?"Esvazie o carrinho para alterar a modalidade e recalcular os preços":undefined}
-                onClick={() => { setChannel(value); setSelectedTable(""); setReceived(false); }}
-                className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border transition-all",
-                  channel === value
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                    : "border-border/50 text-muted-foreground hover:text-foreground hover:border-border bg-card/50"
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
+            {CHANNELS.map(({ value, label, icon: Icon }) => {
+              const locked = cart.length > 0 && channel !== value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  disabled={locked}
+                  title={locked ? "Esvazie o carrinho para alterar a modalidade e recalcular os preços" : undefined}
+                  onClick={() => { setChannel(value); setSelectedTable(""); setReceived(false); }}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border transition-all",
+                    channel === value
+                      ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                      : "border-border/50 text-muted-foreground hover:text-foreground hover:border-border bg-card/50",
+                    locked && "opacity-50 cursor-not-allowed hover:text-muted-foreground hover:border-border/50"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Table picker — only when channel = table */}
           {channel === "table" && (
             <div className="animate-fade-in-up">
-              <p className="text-xs text-muted-foreground mb-1.5">Selecione a mesa</p>
+              <p className="text-xs text-muted-foreground mb-1.5">Selecione a mesa (livre ou ocupada)</p>
               {freeTables.length === 0 ? (
-                <p className="text-xs text-destructive">Todas as mesas estão ocupadas</p>
+                <p className="text-xs text-destructive">Nenhuma mesa cadastrada nesta unidade</p>
               ) : (
                 <div className="flex gap-2 flex-wrap">
-                  {freeTables.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setSelectedTable(t.id)}
-                      className={cn(
-                        "px-3 py-1 rounded-lg text-sm font-medium border transition-all",
-                        selectedTable === t.id
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-border/50 text-muted-foreground hover:border-border bg-card/50"
-                      )}
-                    >
-                      Mesa {t.number}
-                    </button>
-                  ))}
+                  {freeTables.map((t) => {
+                    const isOccupied = t.status !== "free";
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedTable(t.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-medium border transition-all",
+                          selectedTable === t.id
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "border-border/50 text-muted-foreground hover:border-border bg-card/50"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "h-2 w-2 rounded-full",
+                            isOccupied ? "bg-amber-400" : "bg-emerald-500"
+                          )}
+                          aria-hidden="true"
+                        />
+                        Mesa {t.number}
+                        {isOccupied && <span className="text-[10px] opacity-80">(ocupada)</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
 
           {/* Category filter */}
-          <ScrollArea className="w-full whitespace-nowrap">
-            <div className="flex gap-2 pb-1">
+          <div className="w-full max-w-full overflow-x-auto pb-1">
+            <div className="flex gap-2 w-max">
               <Button
                 variant={selectedCategory === null ? "default" : "outline"}
                 size="sm"
@@ -540,7 +630,7 @@ export default function POS() {
                 </Button>
               ))}
             </div>
-          </ScrollArea>
+          </div>
         </div>
 
         {/* Product grid */}
@@ -607,7 +697,7 @@ export default function POS() {
       <GlassCard
         glow={cart.length > 0}
         glowColor="primary"
-        className="hidden lg:flex flex-col w-80 xl:w-96 animate-fade-in-up"
+        className="hidden lg:flex flex-col w-80 xl:w-96 shrink-0 animate-fade-in-up"
         style={{ animationDelay: "0.2s" }}
       >
         <CartPanel {...cartPanelProps} />
@@ -644,11 +734,11 @@ export default function POS() {
 
       {/* ── Checkout Dialog ── */}
       <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
-        <DialogContent className="sm:max-w-lg glass max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShoppingCart className="h-5 w-5 text-primary" />
-              Finalizar Pedido
+        <DialogContent className="sm:max-w-lg glass max-h-[90dvh] flex flex-col p-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-5 pb-3 pr-12 border-b border-border/40 shrink-0">
+            <DialogTitle className="flex items-center gap-2 flex-wrap">
+              <ShoppingCart className="h-5 w-5 text-primary shrink-0" />
+              <span>Finalizar Pedido</span>
               <Badge variant="outline" className="ml-auto text-xs">
                 {CHANNELS.find(c => c.value === channel)?.label}
                 {channel === "table" && selectedTable && ` · Mesa ${freeTables.find(t => t.id === selectedTable)?.number ?? ""}`}
@@ -656,7 +746,7 @@ export default function POS() {
             </DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-5">
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
             {/* Order summary */}
             <div className="rounded-lg bg-muted/30 border border-border/30 divide-y divide-border/30">
               {cart.map((item) => (
@@ -677,38 +767,75 @@ export default function POS() {
               </div>
             </div>
 
-            {/* Payment method — visual buttons */}
-            <div className="space-y-2">
-              <Label>Forma de Pagamento</Label>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                {PAYMENT_METHODS.map(({ value, label, icon: Icon }) => (
-                  <button
-                    key={value}
-                    onClick={() => { setPaymentMethod(value); setCashReceived(""); }}
-                    className={cn(
-                      "flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-medium transition-all",
-                      paymentMethod === value
-                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                        : "border-border/50 text-muted-foreground hover:text-foreground hover:border-border bg-card/50"
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {channel === "table" ? (
+              <p className="text-sm text-muted-foreground rounded-lg border border-border/50 bg-muted/20 p-3">
+                Pedido de mesa: o pagamento será confirmado no fechamento ou divisão da conta.
+              </p>
+            ) : (
+              <>
+                {/* Payment method — visual buttons */}
+                <div className="space-y-2">
+                  <Label>Forma de Pagamento</Label>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                    {PAYMENT_METHODS.map(({ value, label, icon: Icon }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => { setPaymentMethod(value); setCashReceived(""); }}
+                        className={cn(
+                          "flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-medium transition-all",
+                          paymentMethod === value
+                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                            : "border-border/50 text-muted-foreground hover:text-foreground hover:border-border bg-card/50"
+                        )}
+                      >
+                        <Icon className="h-4 w-4" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            {channel==="table" ? <p className="text-sm text-muted-foreground">Pedido de mesa: o recebimento será confirmado no fechamento da conta.</p> : <label className="flex gap-2 items-start rounded-lg border p-3 text-sm"><input type="checkbox" className="mt-1" checked={received} onChange={e=>setReceived(e.target.checked)}/><span>Confirmo que recebi o pagamento. Desmarcado: pedido a receber.</span></label>}
-            {channel==="delivery"&&<div className="space-y-2"><Label>Endereço completo da entrega</Label><Textarea value={deliveryAddress} onChange={e=>setDeliveryAddress(e.target.value)} placeholder="Rua, número, bairro e referência" />{settings?.delivery_enabled!==true&&<p className="text-destructive text-sm">Delivery desabilitado.</p>}{subtotal<Number(settings?.min_delivery_order||0)&&<p className="text-destructive text-sm">Pedido mínimo: {formatCurrency(Number(settings?.min_delivery_order||0))}</p>}</div>}
+                <label htmlFor="pos-payment-received" className="flex gap-2 items-start rounded-lg border p-3 text-sm cursor-pointer">
+                  <input
+                    id="pos-payment-received"
+                    name="pos-payment-received"
+                    type="checkbox"
+                    className="mt-1"
+                    checked={received}
+                    onChange={(e) => setReceived(e.target.checked)}
+                  />
+                  <span>Confirmo que recebi o pagamento. Desmarcado: pedido a receber.</span>
+                </label>
+              </>
+            )}
+
+            {channel==="delivery"&&(
+              <div className="space-y-2">
+                <Label htmlFor="pos-delivery-address">Endereço completo da entrega *</Label>
+                <Textarea
+                  id="pos-delivery-address"
+                  name="pos-delivery-address"
+                  value={deliveryAddress}
+                  onChange={e=>setDeliveryAddress(e.target.value)}
+                  placeholder="Rua, número, bairro e referência"
+                  rows={2}
+                />
+                {settings?.delivery_enabled!==true&&<p className="text-destructive text-sm">Delivery desabilitado.</p>}
+                {subtotal<Number(settings?.min_delivery_order||0)&&<p className="text-destructive text-sm">Pedido mínimo: {formatCurrency(Number(settings?.min_delivery_order||0))}</p>}
+              </div>
+            )}
+
             {/* Cash change calculator */}
-            {paymentMethod === "cash" && (
+            {channel !== "table" && paymentMethod === "cash" && (
               <div className="animate-fade-in-up space-y-2 rounded-xl bg-muted/30 border border-border/30 p-3">
-                <Label className="text-sm">{received ? "Valor recebido" : "Troco para (opcional)"}</Label>
+                <Label htmlFor="pos-cash-received" className="text-sm">{received ? "Valor recebido *" : "Troco para (opcional)"}</Label>
                 <div className="flex items-center gap-3">
                   <div className="relative flex-1">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">R$</span>
                     <Input
+                      id="pos-cash-received"
+                      name="pos-cash-received"
                       placeholder="0,00"
                       value={cashReceived}
                       onChange={(e) => setCashReceived(e.target.value)}
@@ -720,9 +847,11 @@ export default function POS() {
                     <p className="text-xs text-muted-foreground">Troco</p>
                     <p className={cn(
                       "text-lg font-bold",
-                      parseFloat(cashReceived.replace(",", ".") || "0") >= cartTotal
-                        ? "text-primary"
-                        : "text-destructive"
+                      parsedCashReceived === null
+                        ? "text-muted-foreground"
+                        : parsedCashReceived >= cartTotal
+                          ? "text-primary"
+                          : "text-destructive"
                     )}>
                       {formatCurrency(change)}
                     </p>
@@ -733,6 +862,7 @@ export default function POS() {
                   {[cartTotal, Math.ceil(cartTotal / 10) * 10, Math.ceil(cartTotal / 50) * 50, 100, 200].filter((v, i, a) => a.indexOf(v) === i && v >= cartTotal).slice(0, 4).map((v) => (
                     <button
                       key={v}
+                      type="button"
                       onClick={() => setCashReceived(v.toFixed(2).replace(".", ","))}
                       className="text-xs px-2 py-1 rounded-md bg-muted hover:bg-muted/80 text-foreground border border-border/30 transition-colors"
                     >
@@ -746,10 +876,12 @@ export default function POS() {
             {/* Customer info */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="flex items-center gap-1 text-sm">
+                <Label htmlFor="pos-customer-name" className="flex items-center gap-1 text-sm">
                   <User className="h-3 w-3" /> Cliente
                 </Label>
                 <Input
+                  id="pos-customer-name"
+                  name="pos-customer-name"
                   placeholder="Nome (opcional)"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
@@ -757,10 +889,12 @@ export default function POS() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="flex items-center gap-1 text-sm">
+                <Label htmlFor="pos-customer-phone" className="flex items-center gap-1 text-sm">
                   <Phone className="h-3 w-3" /> Telefone
                 </Label>
                 <Input
+                  id="pos-customer-phone"
+                  name="pos-customer-phone"
                   placeholder="(opcional)"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
@@ -771,10 +905,12 @@ export default function POS() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="flex items-center gap-1 text-sm">
+              <Label htmlFor="pos-order-notes" className="flex items-center gap-1 text-sm">
                 <MessageSquare className="h-3 w-3" /> Observações gerais
               </Label>
               <Textarea
+                id="pos-order-notes"
+                name="pos-order-notes"
                 placeholder="Observações do pedido..."
                 value={orderNotes}
                 onChange={(e) => setOrderNotes(e.target.value)}
@@ -782,13 +918,20 @@ export default function POS() {
                 rows={2}
               />
             </div>
+
+            {checkoutBlockerReason && (
+              <p className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                {checkoutBlockerReason}
+              </p>
+            )}
           </div>
 
-          <DialogFooter className="mt-2 gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setCheckoutOpen(false)}>
+          <DialogFooter className="px-6 py-4 border-t border-border/40 shrink-0 gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={() => setCheckoutOpen(false)}>
               <X className="h-4 w-4 mr-1" /> Cancelar
             </Button>
             <Button
+              type="button"
               onClick={handleCheckout}
               disabled={!canCheckout}
               className="gradient-primary min-w-32"

@@ -81,7 +81,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
+      <SidebarInset className="min-w-0 overflow-x-hidden">
         {/* Trial Banner */}
         {subscription.isTrialing && (
           <TrialBanner 
@@ -120,7 +120,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
             />
           </div>
         </header>
-        <main className="flex-1 overflow-auto p-4 md:p-6">
+        <main className="flex-1 min-w-0 overflow-auto p-4 md:p-6">
           {children ?? <Outlet />}
         </main>
       </SidebarInset>
