@@ -73,13 +73,21 @@ export default function Inventory() {
     setCurrentStock("");
   };
 
+  const parseDecimal = (raw: string): number => {
+    const cleaned = raw.trim();
+    if (!cleaned) return 0;
+    const normalized = cleaned.includes(",") ? cleaned.replace(/\./g, "").replace(",", ".") : cleaned;
+    const num = Number(normalized);
+    return Number.isFinite(num) ? num : 0;
+  };
+
   const handleCreateItem = async () => {
     await createItem.mutateAsync({
-      name,
-      unit_measure: unitMeasure,
-      current_stock: parseFloat(currentStock) || 0,
-      min_stock: parseFloat(minStock) || 0,
-      cost_per_unit: parseFloat(costPerUnit) || 0,
+      name: name.trim(),
+      unit_measure: unitMeasure.trim(),
+      current_stock: Math.max(0, parseDecimal(currentStock)),
+      min_stock: Math.max(0, parseDecimal(minStock)),
+      cost_per_unit: Math.max(0, parseDecimal(costPerUnit)),
     });
     setCreateDialogOpen(false);
     resetForm();
@@ -89,10 +97,10 @@ export default function Inventory() {
     if (!selectedItem) return;
     await updateItem.mutateAsync({
       id: selectedItem.id,
-      name,
-      unit_measure: unitMeasure,
-      min_stock: parseFloat(minStock) || 0,
-      cost_per_unit: parseFloat(costPerUnit) || 0,
+      name: name.trim(),
+      unit_measure: unitMeasure.trim(),
+      min_stock: Math.max(0, parseDecimal(minStock)),
+      cost_per_unit: Math.max(0, parseDecimal(costPerUnit)),
     });
     setEditDialogOpen(false);
     setSelectedItem(null);
@@ -101,11 +109,13 @@ export default function Inventory() {
 
   const handleAddMovement = async () => {
     if (!selectedItem) return;
+    const qty = parseDecimal(movementQuantity);
+    if (qty <= 0) return;
     await addMovement.mutateAsync({
       itemId: selectedItem.id,
       type: movementType,
-      quantity: parseFloat(movementQuantity) || 0,
-      notes: movementNotes || undefined,
+      quantity: qty,
+      notes: movementNotes.trim() || undefined,
     });
     setMovementDialogOpen(false);
     setSelectedItem(null);
@@ -186,7 +196,7 @@ export default function Inventory() {
           }
         />
       ) : (
-        <Card>
+        <Card className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>

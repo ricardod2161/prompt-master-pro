@@ -17,6 +17,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
+import { formatBRL } from "@/lib/format";
 import { SubscriptionGate } from "@/components/subscription/SubscriptionGate";
 
 export default function Delivery() {
@@ -40,7 +41,7 @@ export default function Delivery() {
 
   const pendingOrders = orders?.filter((o) => o.status === "pending" || o.status === "preparing") || [];
   const readyOrders = orders?.filter((o) => o.status === "ready") || [];
-  const deliveredOrders = orders?.filter((o) => o.status === "delivered") || [];
+  const deliveredOrders = orders?.filter((o) => o.status === "delivered" || o.status === "completed") || [];
 
   const handleCreateDriver = async () => {
     await createDriver.mutateAsync({
@@ -69,7 +70,7 @@ export default function Delivery() {
 
   const openAssignDialog = (order: Order) => {
     setSelectedOrder(order);
-    setDeliveryAddress(order.notes || "");
+    setDeliveryAddress(order.delivery_order?.address || order.notes || "");
     setAssignDialogOpen(true);
   };
 
@@ -271,7 +272,7 @@ export default function Delivery() {
             <div className="p-4 bg-background/50 rounded-lg">
               <p className="font-medium">Pedido #{selectedOrder?.order_number}</p>
               <p className="text-sm text-muted-foreground">
-                R$ {selectedOrder?.total_price.toFixed(2)}
+                {selectedOrder ? formatBRL(selectedOrder.total_price) : "R$ 0,00"}
               </p>
             </div>
             <div className="space-y-2">
@@ -362,10 +363,12 @@ function OrderCard({
             <span>{order.customer_phone}</span>
           </div>
         )}
-        {order.notes && (
+        {(order.delivery_order?.address || order.notes) && (
           <div className="flex items-start gap-2 text-sm">
-            <MapPin className="h-4 w-4 text-muted-foreground mt-0.5" />
-            <span className="text-muted-foreground">{order.notes}</span>
+            <MapPin className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+            <span className="text-muted-foreground break-words">
+              {order.delivery_order?.address || order.notes}
+            </span>
           </div>
         )}
 
@@ -384,7 +387,7 @@ function OrderCard({
         </div>
 
         <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
-          <span className="font-bold text-lg">R$ {order.total_price.toFixed(2)}</span>
+          <span className="font-bold text-lg">{formatBRL(order.total_price)}</span>
           <div className="flex flex-wrap gap-2">
             {onMarkReady && (
               <Button size="sm" onClick={onMarkReady} className="gradient-primary text-white hover-lift">

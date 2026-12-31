@@ -137,7 +137,7 @@ export default function Reports() {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList>
+          <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="sales">📊 Vendas</TabsTrigger>
             <TabsTrigger value="payments" className="gap-1">
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -271,7 +271,7 @@ export default function Reports() {
                             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>
-                        <Tooltip formatter={(value: number) => `R$ ${value.toFixed(2)}`} />
+                        <Tooltip formatter={(value: number) => formatBRL(value)} />
                       </PieChart>
                     </ResponsiveContainer>
                   ) : (
@@ -295,7 +295,10 @@ export default function Reports() {
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="hour" fontSize={12} />
                           <YAxis fontSize={12} />
-                          <Tooltip formatter={(value: number) => `R$ ${value.toFixed(2)}`} />
+                          <Tooltip
+                            cursor={{ fill: "hsl(var(--muted) / 0.25)" }}
+                            formatter={(value: number) => formatBRL(value)}
+                          />
                           <Bar dataKey="value" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>

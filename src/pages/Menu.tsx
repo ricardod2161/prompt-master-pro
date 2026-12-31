@@ -308,6 +308,16 @@ export default function Menu() {
     });
   };
 
+  const parsePriceInput = (raw: string): number | null => {
+    const cleaned = raw.trim();
+    if (!cleaned) return null;
+    const normalized = cleaned.includes(",")
+      ? cleaned.replace(/\./g, "").replace(",", ".")
+      : cleaned;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUnit) return;
@@ -319,17 +329,37 @@ export default function Menu() {
       return;
     }
 
-    const prepTime = parseInt(productForm.preparation_time);
+    const prepTime = parseInt(productForm.preparation_time, 10);
     if (!prepTime || prepTime < 1) {
       setFormError("O tempo de preparo deve ser pelo menos 1 minuto.");
       return;
     }
 
-    if (productForm.is_variable_price && productForm.min_price && productForm.max_price) {
-      const min = parseFloat(productForm.min_price);
-      const max = parseFloat(productForm.max_price);
-      if (min >= max) {
-        setFormError("O valor mínimo deve ser menor que o valor máximo.");
+    const parsedBasePrice = parsePriceInput(productForm.price);
+    const parsedDeliveryPrice = parsePriceInput(productForm.delivery_price);
+    const parsedMinPrice = parsePriceInput(productForm.min_price);
+    const parsedMaxPrice = parsePriceInput(productForm.max_price);
+
+    if (!productForm.is_variable_price) {
+      const hasActiveVariations = variationsForm.some((v) => !v._deleted && v.name.trim() && v.price.trim());
+      if (parsedBasePrice !== null && parsedBasePrice < 0) {
+        setFormError("O preço do produto não pode ser negativo.");
+        return;
+      }
+      if (!hasActiveVariations && (parsedBasePrice === null || parsedBasePrice < 0)) {
+        setFormError("Informe um preço válido para o produto (ou cadastre variações).");
+        return;
+      }
+    }
+
+    if (parsedDeliveryPrice !== null && parsedDeliveryPrice < 0) {
+      setFormError("O preço de delivery não pode ser negativo.");
+      return;
+    }
+
+    if (productForm.is_variable_price && parsedMinPrice !== null && parsedMaxPrice !== null) {
+      if (parsedMinPrice < 0 || parsedMaxPrice <= 0 || parsedMinPrice >= parsedMaxPrice) {
+        setFormError("O valor mínimo deve ser maior ou igual a zero e menor que o valor máximo.");
         return;
       }
     }
@@ -339,7 +369,12 @@ export default function Menu() {
       let imageUrl: string | null | undefined = undefined;
 
       if (imageFile) {
-        imageUrl = await uploadImage();
+        const uploadedUrl = await uploadImage();
+        if (!uploadedUrl) {
+          setFormError("Não foi possível enviar a imagem. Tente novamente ou remova a foto antes de salvar.");
+          return;
+        }
+        imageUrl = uploadedUrl;
       } else if (imagePreview === null && editingProduct?.image_url) {
         imageUrl = null;
       }
@@ -348,13 +383,13 @@ export default function Menu() {
         unit_id: selectedUnit.id,
         name: trimmedName,
         description: productForm.description.trim() || null,
-        price: productForm.is_variable_price ? 0 : (productForm.price ? parseFloat(productForm.price) : 0),
-        delivery_price: productForm.delivery_price ? parseFloat(productForm.delivery_price) : null,
+        price: productForm.is_variable_price ? 0 : (parsedBasePrice ?? 0),
+        delivery_price: parsedDeliveryPrice,
         category_id: productForm.category_id || null,
         preparation_time: prepTime,
         is_variable_price: productForm.is_variable_price,
-        min_price: productForm.is_variable_price && productForm.min_price ? parseFloat(productForm.min_price) : null,
-        max_price: productForm.is_variable_price && productForm.max_price ? parseFloat(productForm.max_price) : null,
+        min_price: productForm.is_variable_price ? parsedMinPrice : null,
+        max_price: productForm.is_variable_price ? parsedMaxPrice : null,
         ...(imageUrl !== undefined ? { image_url: imageUrl } : {}),
       };
 
@@ -382,12 +417,14 @@ export default function Menu() {
 
       for (let i = 0; i < activeVariations.length; i++) {
         const v = activeVariations[i];
-        if (!v.name || !v.price) continue;
+        const vPrice = parsePriceInput(v.price);
+        if (!v.name.trim() || vPrice === null || vPrice < 0) continue;
+        const vDeliveryPrice = parsePriceInput(v.delivery_price);
         const varData = {
           product_id: productId,
           name: v.name.trim(),
-          price: parseFloat(v.price),
-          delivery_price: v.delivery_price ? parseFloat(v.delivery_price) : null,
+          price: vPrice,
+          delivery_price: vDeliveryPrice !== null && vDeliveryPrice >= 0 ? vDeliveryPrice : null,
           sort_order: i,
         };
         if (v.id) {
@@ -835,6 +872,8 @@ export default function Menu() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
+            id="menu-product-search"
+            name="menu-product-search"
             placeholder="Buscar produtos..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -874,27 +913,31 @@ export default function Menu() {
 
           <div className="flex border border-border rounded-md overflow-hidden">
             <Button
+              type="button"
               variant={viewMode === "grid" ? "default" : "ghost"}
               size="icon"
               className="h-9 w-9 rounded-none"
               onClick={() => handleViewModeChange("grid")}
               title="Visualização em grade"
+              aria-label="Visualização em grade"
             >
               <LayoutGrid className="w-4 h-4" />
             </Button>
             <Button
+              type="button"
               variant={viewMode === "list" ? "default" : "ghost"}
               size="icon"
               className="h-9 w-9 rounded-none"
               onClick={() => handleViewModeChange("list")}
               title="Visualização em lista"
+              aria-label="Visualização em lista"
             >
               <List className="w-4 h-4" />
             </Button>
           </div>
 
           {hasActiveFilters && (
-            <Button variant="ghost" size="icon" onClick={clearFilters} title="Limpar filtros">
+            <Button type="button" variant="ghost" size="icon" onClick={clearFilters} title="Limpar filtros" aria-label="Limpar filtros">
               <FilterX className="w-4 h-4" />
             </Button>
           )}

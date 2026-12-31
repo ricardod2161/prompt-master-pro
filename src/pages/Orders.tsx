@@ -60,9 +60,12 @@ const paymentLabels: Record<string, string> = {
   cash: "Dinheiro", credit: "Crédito", debit: "Débito", pix: "Pix", voucher: "Vale Refeição",
 };
 
+const formatBRL = (value: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value) || 0);
+
 // ─── ORDER METRICS ─────────────────────────────────────────────────────────
 
-function OrderMetrics({ orders, baseDate }: { orders: Order[]; baseDate: Date }) {
+function OrderMetrics({ orders, baseDate, hasDateFilter }: { orders: Order[]; baseDate: Date; hasDateFilter: boolean }) {
   const range = getDayRangeInTimeZone(baseDate);
   const receipts = useConfirmedPayments({ start: new Date(range.start), end: new Date(range.end) });
   const metrics = useMemo(() => ({
@@ -70,7 +73,7 @@ function OrderMetrics({ orders, baseDate }: { orders: Order[]; baseDate: Date })
     pending:   orders.filter(o => o.status === "pending").length,
     preparing: orders.filter(o => o.status === "preparing").length,
     ready:     orders.filter(o => o.status === "ready").length,
-    delivered: orders.filter(o => o.status === "delivered").length,
+    delivered: orders.filter(o => o.status === "delivered" || o.status === "completed").length,
     revenue: receipts.data?.reduce((sum, entry) => sum + Number(entry.amount_paid), 0),
   }), [orders, receipts.data]);
 
@@ -78,7 +81,7 @@ function OrderMetrics({ orders, baseDate }: { orders: Order[]; baseDate: Date })
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
       <Card className="bg-gradient-to-br from-primary/10 to-primary/5 border-primary/20">
         <CardContent className="p-4">
-          <div className="flex items-center gap-2"><ShoppingBag className="h-4 w-4 text-primary" /><span className="text-xs text-muted-foreground">Total Hoje</span></div>
+          <div className="flex items-center gap-2"><ShoppingBag className="h-4 w-4 text-primary" /><span className="text-xs text-muted-foreground">{hasDateFilter ? `Total (${format(baseDate, "dd/MM")})` : "Total Hoje"}</span></div>
           <p className="text-2xl font-bold mt-1">{metrics.total}</p>
         </CardContent>
       </Card>
@@ -102,14 +105,14 @@ function OrderMetrics({ orders, baseDate }: { orders: Order[]; baseDate: Date })
       </Card>
       <Card className="bg-gradient-to-br from-gray-500/10 to-gray-500/5 border-gray-500/20">
         <CardContent className="p-4">
-          <div className="flex items-center gap-2"><Truck className="h-4 w-4 text-gray-600" /><span className="text-xs text-muted-foreground">Entregues</span></div>
+          <div className="flex items-center gap-2"><Truck className="h-4 w-4 text-gray-600" /><span className="text-xs text-muted-foreground">Concluídos</span></div>
           <p className="text-2xl font-bold mt-1 text-gray-600">{metrics.delivered}</p>
         </CardContent>
       </Card>
       <Card className="bg-gradient-to-br from-emerald-500/10 to-emerald-500/5 border-emerald-500/20">
         <CardContent className="p-4">
-          <div className="flex items-center gap-2"><Banknote className="h-4 w-4 text-emerald-600" /><span className="text-xs text-muted-foreground">Faturamento (pagamentos confirmados)</span></div>
-          <p className="text-lg font-bold mt-1 text-emerald-600">{metrics.revenue == null ? (receipts.isError ? "Indisponível" : "…") : "R$ " + metrics.revenue.toFixed(2).replace(".",",")}</p>
+          <div className="flex items-center gap-2"><Banknote className="h-4 w-4 text-emerald-600" /><span className="text-xs text-muted-foreground">Faturamento (confirmado)</span></div>
+          <p className="text-lg font-bold mt-1 text-emerald-600">{metrics.revenue == null ? (receipts.isError ? "Indisponível" : "…") : formatBRL(metrics.revenue)}</p>
         </CardContent>
       </Card>
     </div>
@@ -171,7 +174,7 @@ function OrderKanbanCard({
           </span>
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-primary text-sm">
-              R$ {order.total_price.toFixed(2)}
+              {formatBRL(order.total_price)}
             </span>
             {nextStatus && (
               <Button
@@ -179,6 +182,7 @@ function OrderKanbanCard({
                 variant="outline"
                 className="h-6 w-6 p-0 border-primary/40 hover:bg-primary hover:text-primary-foreground transition-colors"
                 title={`Avançar para ${STATUS_CONFIG[nextStatus].label}`}
+                aria-label={`Avançar pedido #${order.order_number} para ${STATUS_CONFIG[nextStatus].label}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onAdvanceStatus(order.id, nextStatus);
@@ -221,36 +225,63 @@ function OrderKanbanView({
     return grouped;
   }, [orders]);
 
+  const closedOrders = useMemo(
+    () => [...ordersByStatus.completed, ...ordersByStatus.cancelled],
+    [ordersByStatus],
+  );
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {columns.map(({ status, color }) => {
-        const cfg = STATUS_CONFIG[status];
-        return (
-          <div key={status} className="flex flex-col">
-            <div className="flex items-center gap-2 mb-3 pb-2 border-b">
-              <div className={cn("p-1.5 rounded-md text-white", color)}>{cfg.icon}</div>
-              <span className="font-semibold">{cfg.label}</span>
-              <Badge variant="secondary" className="ml-auto">{ordersByStatus[status].length}</Badge>
-            </div>
-            <ScrollArea className="flex-1 max-h-[calc(100vh-350px)]">
-              <div className="space-y-2 pr-2">
-                {ordersByStatus[status].length === 0 ? (
-                  <p className="text-sm text-muted-foreground text-center py-8">Nenhum pedido</p>
-                ) : (
-                  ordersByStatus[status].map(order => (
-                    <OrderKanbanCard
-                      key={order.id}
-                      order={order}
-                      onClick={() => onOrderClick(order)}
-                      onAdvanceStatus={onAdvanceStatus}
-                    />
-                  ))
-                )}
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {columns.map(({ status, color }) => {
+          const cfg = STATUS_CONFIG[status];
+          return (
+            <div key={status} className="flex flex-col">
+              <div className="flex items-center gap-2 mb-3 pb-2 border-b">
+                <div className={cn("p-1.5 rounded-md text-white", color)}>{cfg.icon}</div>
+                <span className="font-semibold">{cfg.label}</span>
+                <Badge variant="secondary" className="ml-auto">{ordersByStatus[status].length}</Badge>
               </div>
-            </ScrollArea>
+              <ScrollArea className="flex-1 max-h-[calc(100vh-350px)]">
+                <div className="space-y-2 pr-2">
+                  {ordersByStatus[status].length === 0 ? (
+                    <p className="text-sm text-muted-foreground text-center py-8">Nenhum pedido</p>
+                  ) : (
+                    ordersByStatus[status].map(order => (
+                      <OrderKanbanCard
+                        key={order.id}
+                        order={order}
+                        onClick={() => onOrderClick(order)}
+                        onAdvanceStatus={onAdvanceStatus}
+                      />
+                    ))
+                  )}
+                </div>
+              </ScrollArea>
+            </div>
+          );
+        })}
+      </div>
+
+      {closedOrders.length > 0 && (
+        <div className="pt-2 border-t space-y-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-purple-500" />
+            <span className="text-sm font-semibold">Finalizados e Cancelados do dia</span>
+            <Badge variant="secondary">{closedOrders.length}</Badge>
           </div>
-        );
-      })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {closedOrders.map((order) => (
+              <OrderKanbanCard
+                key={order.id}
+                order={order}
+                onClick={() => onOrderClick(order)}
+                onAdvanceStatus={onAdvanceStatus}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -374,15 +405,15 @@ function OrderDetailsModal({
                           <span className="min-w-0 break-words">{item.product_name}{item.variation_name&&!item.product_name.includes(item.variation_name)&&<span className="block text-xs font-semibold">{item.variation_name}</span>}</span>
                           {item.notes && <span className="text-xs text-muted-foreground truncate ml-1">({item.notes})</span>}
                         </span>
-                        <span className="font-medium flex-shrink-0 ml-2">R$ {item.total_price.toFixed(2)}</span>
+                        <span className="font-medium flex-shrink-0 ml-2">{formatBRL(item.total_price)}</span>
                       </div>
                     ))}
                   </div>
                   <Separator className="my-3" />
-                  {order.delivery_fee>0&&<div className="flex justify-between text-sm mb-2"><span>Taxa de entrega</span><span>R$ {order.delivery_fee.toFixed(2)}</span></div>}
+                  {order.delivery_fee>0&&<div className="flex justify-between text-sm mb-2"><span>Taxa de entrega</span><span>{formatBRL(order.delivery_fee)}</span></div>}
                   <div className="flex justify-between font-bold text-base sm:text-lg">
                     <span>Total</span>
-                    <span className="text-primary">R$ {order.total_price.toFixed(2)}</span>
+                    <span className="text-primary">{formatBRL(order.total_price)}</span>
                   </div>
                 </CardContent>
               </Card>
@@ -395,22 +426,22 @@ function OrderDetailsModal({
               </div>
               <Card><CardContent className="p-3 sm:p-4 space-y-2">
                 {order.payment_method&&<div className="flex justify-between text-sm"><span>Forma escolhida</span><span>{paymentLabels[order.payment_method]||order.payment_method}</span></div>}
-                {confirmed.map(payment=><div key={payment.id} className="flex justify-between text-sm"><span>{paymentLabels[payment.method]||payment.method} · recebido</span><span>R$ {Number(payment.amount).toFixed(2)}</span></div>)}
+                {confirmed.map(payment=><div key={payment.id} className="flex justify-between text-sm"><span>{paymentLabels[payment.method]||payment.method} · recebido</span><span>{formatBRL(Number(payment.amount))}</span></div>)}
                 {order.order_payments?.some(p=>p.confirmed_at===null)&&<p className="text-xs text-orange-600">Registro anterior aguardando conferência. Não incluído no faturamento.</p>}
                 {order.channel==="table"?order.status === "completed" ? <p>Conta encerrada</p> :
                   order.status === "cancelled" ? <p>Pedido cancelado</p> :
                   order.table_id && order.table && order.session_id ?
                     <TablePaymentButton tableId={order.table_id} number={order.table.number} sessionId={order.session_id} onSettled={onClose} /> :
                     <p>Confira a conta em Mesas.</p>:<>
-                  <div className="flex justify-between text-sm font-semibold"><span>Saldo a receber</span><span>R$ {due.toFixed(2)}</span></div>
+                  <div className="flex justify-between text-sm font-semibold"><span>Saldo a receber</span><span>{formatBRL(due)}</span></div>
                   {due>0&&order.status!=="cancelled"&&!editingPayment&&<Button className="w-full" size="sm" onClick={()=>setEditingPayment(true)}>Registrar recebimento</Button>}
                   {editingPayment&&due>0&&<div className="space-y-2">
                     <Select value={selectedPaymentMethod} onValueChange={v=>setSelectedPaymentMethod(v as PaymentMethod)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{paymentMethods.map(m=><SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent></Select>
-                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={verifiedReceipt} onChange={e=>setVerifiedReceipt(e.target.checked)}/><span>Conferi o recebimento de R$ {due.toFixed(2)}.</span></label>
+                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={verifiedReceipt} onChange={e=>setVerifiedReceipt(e.target.checked)}/><span>Conferi o recebimento de {formatBRL(due)}.</span></label>
                     <div className="flex gap-2"><Button size="sm" onClick={handleSavePayment} disabled={!verifiedReceipt||updatePayment.isPending}>Confirmar recebimento</Button><Button variant="ghost" size="sm" onClick={()=>{setEditingPayment(false);setVerifiedReceipt(false)}}>Cancelar</Button></div>
                   </div>}
                 </>}
-                {changeFor!=null&&changeFor>0&&<><Separator/><div className="flex justify-between text-sm"><span>Troco para</span><span>R$ {changeFor.toFixed(2)}</span></div><div className="flex justify-between text-sm"><span>Troco</span><span>R$ {Math.max(0,changeFor-order.total_price).toFixed(2)}</span></div></>}
+                {changeFor!=null&&changeFor>0&&<><Separator/><div className="flex justify-between text-sm"><span>Troco para</span><span>{formatBRL(changeFor)}</span></div><div className="flex justify-between text-sm"><span>Troco</span><span>{formatBRL(Math.max(0,changeFor-order.total_price))}</span></div></>}
               </CardContent></Card>
             </section>
 
@@ -500,7 +531,7 @@ function MobileOrderCard({ order, onClick }: { order: Order; onClick: () => void
         )}
         <div className="flex items-center justify-between pt-2 border-t">
           <span className="text-sm text-muted-foreground">{totalItems} {totalItems === 1 ? "item" : "itens"}</span>
-          <span className="font-bold text-primary">R$ {order.total_price.toFixed(2)}</span>
+          <span className="font-bold text-primary">{formatBRL(order.total_price)}</span>
         </div>
       </CardContent>
     </Card>
@@ -673,7 +704,6 @@ export default function Orders() {
   const statusChipOptions: { value: OrderStatus | "all"; label: string; count: number; chipClass: string }[] = [
     { value: "all", label: "Todos", count: orders?.length || 0, chipClass: "border-border text-foreground data-[active=true]:bg-foreground data-[active=true]:text-background" },
     ...Object.entries(STATUS_CONFIG)
-      .filter(([s]) => s !== "completed")
       .map(([s, cfg]) => ({
         value: s as OrderStatus,
         label: cfg.label,
@@ -699,18 +729,30 @@ export default function Orders() {
   return (
     <div className="space-y-4">
       {/* Contadores derivados da mesma consulta base da lista */}
-      <OrderMetrics orders={orders || []} baseDate={baseDate} />
+      <OrderMetrics orders={orders || []} baseDate={baseDate} hasDateFilter={!!dateFilter} />
       
       {/* Search + date filter row */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
+            id="orders-search"
+            name="orders-search"
             placeholder="Buscar por número, cliente, telefone..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
+            className="pl-9 pr-9"
           />
+          {search && (
+            <button
+              type="button"
+              aria-label="Limpar busca de pedidos"
+              onClick={() => setSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <XCircle className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <Popover>
@@ -733,10 +775,26 @@ export default function Orders() {
         {/* View mode toggle */}
         {!isMobile && (
           <div className="flex border rounded-md">
-            <Button variant={viewMode === "table" ? "default" : "ghost"} size="sm" className="rounded-r-none" onClick={() => setViewMode("table")}>
+            <Button
+              type="button"
+              variant={viewMode === "table" ? "default" : "ghost"}
+              size="sm"
+              className="rounded-r-none"
+              aria-label="Visualização em tabela"
+              title="Visualização em tabela"
+              onClick={() => setViewMode("table")}
+            >
               <List className="h-4 w-4" />
             </Button>
-            <Button variant={viewMode === "kanban" ? "default" : "ghost"} size="sm" className="rounded-l-none" onClick={() => setViewMode("kanban")}>
+            <Button
+              type="button"
+              variant={viewMode === "kanban" ? "default" : "ghost"}
+              size="sm"
+              className="rounded-l-none"
+              aria-label="Visualização em Kanban"
+              title="Visualização em Kanban"
+              onClick={() => setViewMode("kanban")}
+            >
               <LayoutGrid className="h-4 w-4" />
             </Button>
           </div>
@@ -788,7 +846,7 @@ export default function Orders() {
                   </TableCell>
                   <TableCell><ChannelBadge channel={order.channel} /></TableCell>
                   <TableCell>{order.customer_name || <span className="text-muted-foreground">-</span>}</TableCell>
-                  <TableCell className="font-medium">R$ {order.total_price.toFixed(2)}</TableCell>
+                  <TableCell className="font-medium">{formatBRL(order.total_price)}</TableCell>
                   <TableCell><StatusBadge status={order.status || "pending"} /></TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">
@@ -803,7 +861,14 @@ export default function Orders() {
                           {STATUS_CONFIG[NEXT_STATUS[order.status]!].label}
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); setSelectedOrder(order); }}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Ver detalhes do pedido #${order.order_number}`}
+                        title="Ver detalhes"
+                        onClick={(e) => { e.stopPropagation(); setSelectedOrder(order); }}
+                      >
                         <Eye className="h-4 w-4" />
                       </Button>
                     </div>

@@ -78,8 +78,16 @@ export default function Cashier() {
     ?.filter((m) => m.type === "deposit")
     .reduce((sum, m) => sum + m.amount, 0) || 0;
 
+  const parseDecimal = (raw: string): number => {
+    const cleaned = raw.trim();
+    if (!cleaned) return 0;
+    const normalized = cleaned.includes(",") ? cleaned.replace(/\./g, "").replace(",", ".") : cleaned;
+    const num = Number(normalized);
+    return Number.isFinite(num) ? num : 0;
+  };
+
   const handleOpenCashRegister = async () => {
-    await openCashRegister.mutateAsync(parseFloat(initialAmount) || 0);
+    await openCashRegister.mutateAsync(Math.max(0, parseDecimal(initialAmount)));
     setOpenDialogOpen(false);
     setInitialAmount("");
   };
@@ -88,8 +96,8 @@ export default function Cashier() {
     if (!cashRegister) return;
     await closeCashRegister.mutateAsync({
       registerId: cashRegister.id,
-      finalAmount: parseFloat(finalAmount) || 0,
-      notes: closeNotes || undefined,
+      finalAmount: Math.max(0, parseDecimal(finalAmount)),
+      notes: closeNotes.trim() || undefined,
     });
     setCloseDialogOpen(false);
     setFinalAmount("");
@@ -98,11 +106,13 @@ export default function Cashier() {
 
   const handleAddMovement = async () => {
     if (!cashRegister) return;
+    const amount = parseDecimal(movementAmount);
+    if (amount <= 0) return;
     await addCashMovement.mutateAsync({
       registerId: cashRegister.id,
       type: movementType,
-      amount: parseFloat(movementAmount) || 0,
-      description: movementDescription || undefined,
+      amount,
+      description: movementDescription.trim() || undefined,
     });
     setMovementDialogOpen(false);
     setMovementAmount("");
@@ -217,19 +227,19 @@ export default function Cashier() {
                 Movimentações
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="overflow-x-auto">
               {cashRegister.movements && cashRegister.movements.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Hora</TableHead>
+                      <TableHead>Data/Hora</TableHead>
                       <TableHead>Tipo</TableHead>
                       <TableHead>Descrição</TableHead>
                       <TableHead className="text-right">Valor</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {cashRegister.movements
+                    {[...cashRegister.movements]
                       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
                       .map((movement) => {
                         const config = movementTypeLabels[movement.type];
@@ -238,8 +248,8 @@ export default function Cashier() {
 
                         return (
                           <TableRow key={movement.id}>
-                            <TableCell>
-                              {format(new Date(movement.created_at), "HH:mm")}
+                            <TableCell className="whitespace-nowrap">
+                              {format(new Date(movement.created_at), "dd/MM HH:mm")}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-2">
