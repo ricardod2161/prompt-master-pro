@@ -189,10 +189,20 @@ export default function Settings() {
 
   const handleSaveUnit = async () => {
     if (!selectedUnit) return;
-    
+    const trimmedName = unitForm.name.trim();
+    if (!trimmedName) {
+      toast({ title: "Nome obrigatório", description: "Informe o nome da unidade antes de salvar.", variant: "destructive" });
+      return;
+    }
+
     const { error } = await supabase
       .from("units")
-      .update(unitForm)
+      .update({
+        name: trimmedName,
+        cnpj: unitForm.cnpj.trim() || null,
+        address: unitForm.address.trim() || null,
+        phone: unitForm.phone.trim() || null,
+      })
       .eq("id", selectedUnit.id);
     
     if (error) {
@@ -220,6 +230,14 @@ export default function Settings() {
   };
 
   const handleChangePassword = async () => {
+    if (profileForm.newPassword.length < 6) {
+      toast({ title: "Senha muito curta", description: "A nova senha deve ter pelo menos 6 caracteres.", variant: "destructive" });
+      return;
+    }
+    if (profileForm.newPassword !== profileForm.confirmPassword) {
+      toast({ title: "Senhas não conferem", description: "Digite a mesma senha nos dois campos.", variant: "destructive" });
+      return;
+    }
     await updatePassword(profileForm.newPassword);
     setProfileForm((prev) => ({ ...prev, newPassword: "", confirmPassword: "" }));
   };
@@ -265,6 +283,8 @@ export default function Settings() {
             <TabsTrigger
               key={tab.value}
               value={tab.value}
+              aria-label={tab.label}
+              title={tab.label}
               className={cn(
                 "flex items-center gap-2 px-4 py-2.5 rounded-lg transition-all duration-300",
                 "data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary data-[state=active]:to-primary/90",

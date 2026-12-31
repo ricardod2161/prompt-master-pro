@@ -48,9 +48,9 @@ export default function WhatsAppChat() {
   // Update URL when conversation changes
   useEffect(() => {
     if (selectedConversationId) {
-      setSearchParams({ conversation: selectedConversationId });
+      setSearchParams({ conversation: selectedConversationId }, { replace: true });
     } else {
-      setSearchParams({});
+      setSearchParams({}, { replace: true });
     }
   }, [selectedConversationId, setSearchParams]);
 
@@ -121,7 +121,7 @@ export default function WhatsAppChat() {
 
   return (
     <SubscriptionGate requiredTier="pro">
-    <div className="h-[calc(100vh-8rem)] flex flex-col">
+    <div className="h-[calc(100dvh-7.5rem)] flex flex-col min-w-0">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b bg-card/50">
         <div className="flex items-center gap-3">

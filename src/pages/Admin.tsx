@@ -122,6 +122,8 @@ export default function Admin() {
             <TabsTrigger
               key={tab.value}
               value={tab.value}
+              aria-label={tab.label}
+              title={tab.label}
               className={cn(
                 "gap-2 data-[state=active]:bg-background data-[state=active]:shadow-sm",
                 "transition-all py-2.5 px-4"

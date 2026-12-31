@@ -103,21 +103,21 @@ function TableMetrics({ tables, totalRevenue, avgOccupiedTime }: {
     { label: "Livres", value: metrics.free.toString(), icon: Users, color: "text-emerald-500", bgColor: "bg-emerald-500/10" },
     { label: "Ocupadas", value: metrics.occupied.toString(), icon: UtensilsCrossed, color: "text-blue-500", bgColor: "bg-blue-500/10" },
     { label: "Aguardando", value: metrics.pending.toString(), icon: Clock, color: "text-amber-500", bgColor: "bg-amber-500/10" },
-    { label: "Consumo em aberto", value: formatBRL(totalRevenue), icon: DollarSign, color: "text-primary", bgColor: "bg-primary/10" },
-    { label: "Tempo Médio", value: avgOccupiedTime, icon: Timer, color: "text-violet-500", bgColor: "bg-violet-500/10" },
+    { label: "Em aberto", value: formatBRL(totalRevenue), icon: DollarSign, color: "text-primary", bgColor: "bg-primary/10" },
+    { label: "Tempo médio", value: avgOccupiedTime, icon: Timer, color: "text-violet-500", bgColor: "bg-violet-500/10" },
   ];
 
   return (
-    <div className="grid grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
       {metricsData.map((metric) => (
         <Card key={metric.label} className="border-border/50 hover:shadow-md transition-shadow">
-          <CardContent className="p-3 sm:p-4 flex items-center gap-2 sm:gap-3">
-            <div className={cn("p-2 rounded-xl shrink-0", metric.bgColor, metric.color)}>
-              <metric.icon className="h-4 w-4 sm:h-5 sm:w-5" />
+          <CardContent className="p-3 flex items-center gap-2.5">
+            <div className={cn("p-2 rounded-lg shrink-0", metric.bgColor, metric.color)}>
+              <metric.icon className="h-4 w-4" />
             </div>
-            <div className="min-w-0">
-              <p className="text-lg sm:text-xl font-bold truncate">{metric.value}</p>
-              <p className="text-[10px] sm:text-xs text-muted-foreground truncate">{metric.label}</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-base sm:text-lg font-bold leading-tight break-words">{metric.value}</p>
+              <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">{metric.label}</p>
             </div>
           </CardContent>
         </Card>
